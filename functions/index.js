@@ -1,6 +1,6 @@
 const { initializeApp } = require("firebase-admin/app");
 const { getAuth } = require("firebase-admin/auth");
-const { getFirestore } = require("firebase-admin/firestore");
+const { FieldValue, getFirestore } = require("firebase-admin/firestore");
 const { defineSecret } = require("firebase-functions/params");
 const { logger } = require("firebase-functions");
 const { HttpsError, onCall, onRequest } = require("firebase-functions/v2/https");
@@ -16,6 +16,7 @@ const {
 const {
   amountToPaise,
   cancelCustomerOrder,
+  finalizeProviderOrder,
   reconcileExpiredOrders,
 } = require("./modules/paymentService");
 const {
@@ -24,7 +25,11 @@ const {
   reserveOrder,
   savePaymentSession,
 } = require("./modules/orderService");
-const { collectOrder, markOrderReady } = require("./modules/sellerService");
+const {
+  collectOrder,
+  createWalkInBill,
+  markOrderReady,
+} = require("./modules/sellerService");
 
 initializeApp();
 
@@ -114,6 +119,9 @@ exports.createCashfreeOrder = onCall({ secrets: CASHFREE_SECRETS }, async (reque
     slotId: request.data?.slotId,
     items: request.data?.items,
     idempotencyKey: request.data?.idempotencyKey,
+    customerName: auth.token.name,
+    customerEmail: auth.token.email,
+    customerPhone: phone,
   });
 
   if (reservation.alreadyCreated && (
@@ -173,6 +181,28 @@ exports.createCashfreeOrder = onCall({ secrets: CASHFREE_SECRETS }, async (reque
 exports.getPrivateOrder = onCall(async (request) => {
   requireAuthenticated(request);
   return getPrivateOrder(getFirestore(), request.data ?? {});
+});
+
+exports.verifyCashfreePayment = onCall({ secrets: CASHFREE_SECRETS }, async (request) => {
+  const auth = requireAuthenticated(request);
+  const orderId = request.data?.orderId;
+  if (typeof orderId !== "string" || !/^[a-f0-9]{32}$/.test(orderId)) {
+    throw new HttpsError("invalid-argument", "A valid order ID is required.");
+  }
+  const db = getFirestore();
+  const order = await db.collection("orders").doc(orderId).get();
+  if (!order.exists || order.get("uid") !== auth.uid) {
+    throw new HttpsError("not-found", "Order not found.");
+  }
+  if (order.get("status") !== "Awaiting Payment") {
+    return { status: order.get("status") };
+  }
+  const credentials = cashfreeCredentials();
+  const providerOrder = await getCashfreeOrder(credentials, orderId);
+  if (providerOrder.order_status === "PAID") {
+    return finalizeProviderOrder(db, orderId, "PAID", credentials);
+  }
+  return { status: order.get("status"), providerStatus: providerOrder.order_status };
 });
 
 exports.cancelCustomerOrder = onCall({ secrets: CASHFREE_SECRETS }, async (request) => {
@@ -254,15 +284,34 @@ exports.markOrderReady = onCall(async (request) => {
   return markOrderReady(getFirestore(), { orderId: request.data.orderId, shopId });
 });
 
+exports.setSellerPresence = onCall(async (request) => {
+  const shopId = requireSellerShop(request);
+  if (typeof request.data?.online !== "boolean") {
+    throw new HttpsError("invalid-argument", "Provide the seller screen online state.");
+  }
+  await getFirestore().collection("sellerPresence").doc(shopId).set({
+    shopId,
+    online: request.data.online,
+    lastSeenAt: FieldValue.serverTimestamp(),
+  });
+  return { online: request.data.online };
+});
+
 exports.collectOrder = onCall(async (request) => {
   const shopId = requireSellerShop(request);
-  if (typeof request.data?.orderId !== "string") {
-    throw new HttpsError("invalid-argument", "An order ID is required.");
-  }
   return collectOrder(getFirestore(), {
-    orderId: request.data.orderId,
     shopId,
     pickupQrToken: request.data?.pickupQrToken,
+  });
+});
+
+exports.createWalkInBill = onCall(async (request) => {
+  const shopId = requireSellerShop(request);
+  return createWalkInBill(getFirestore(), {
+    shopId,
+    uid: request.auth.uid,
+    items: request.data?.items,
+    paymentMethod: request.data?.paymentMethod,
   });
 });
 

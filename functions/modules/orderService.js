@@ -42,7 +42,16 @@ function validateOrderInput({ shopId, slotId, items, idempotencyKey }) {
 }
 
 async function reserveOrder(db, input) {
-  const { uid, shopId, slotId, items, idempotencyKey } = input;
+  const {
+    uid,
+    shopId,
+    slotId,
+    items,
+    idempotencyKey,
+    customerName,
+    customerEmail,
+    customerPhone,
+  } = input;
   validateOrderInput(input);
 
   const nowMs = Date.now();
@@ -51,16 +60,18 @@ async function reserveOrder(db, input) {
   const orderRef = db.collection("orders").doc(id);
   const slotRef = db.collection("pickupSlots").doc(slotId);
   const shopRef = db.collection("shops").doc(shopId);
+  const presenceRef = db.collection("sellerPresence").doc(shopId);
   const idempotencyRef = db.collection("orderIdempotency").doc(hash(`${uid}:${idempotencyKey}`));
   const rateRef = db.collection("orderRateLimits").doc(hash(uid));
   const itemRefs = items.map(({ itemId }) => db.collection("items").doc(itemId));
 
   return db.runTransaction(async (transaction) => {
-    const [existingKey, shopSnap, slotSnap, rateSnap, ...itemSnaps] = await Promise.all([
+    const [existingKey, shopSnap, slotSnap, rateSnap, presenceSnap, ...itemSnaps] = await Promise.all([
       transaction.get(idempotencyRef),
       transaction.get(shopRef),
       transaction.get(slotRef),
       transaction.get(rateRef),
+      transaction.get(presenceRef),
       ...itemRefs.map((ref) => transaction.get(ref)),
     ]);
 
@@ -81,6 +92,15 @@ async function reserveOrder(db, input) {
 
     if (!shopSnap.exists || shopSnap.get("active") !== true) {
       throw new HttpsError("failed-precondition", "This shop is not accepting orders.");
+    }
+    const sellerLastSeen = presenceSnap.get("lastSeenAt")?.toMillis();
+    if (
+      !presenceSnap.exists
+      || presenceSnap.get("online") !== true
+      || !Number.isFinite(sellerLastSeen)
+      || nowMs - sellerLastSeen > 90_000
+    ) {
+      throw new HttpsError("failed-precondition", "Ordering is paused because this shop is offline.");
     }
     if (
       !slotSnap.exists
@@ -178,6 +198,9 @@ async function reserveOrder(db, input) {
 
     const orderData = {
       uid,
+      name: typeof customerName === "string" ? customerName.slice(0, 100) : "Customer",
+      email: typeof customerEmail === "string" ? customerEmail.slice(0, 254) : "",
+      phone: customerPhone,
       shopId,
       canteenId: shopSnap.get("canteenId"),
       slotId,
@@ -430,6 +453,12 @@ async function markPaid(db, { orderId, paymentId, amountPaise }) {
       outcome: shouldRefund ? "refund-pending" : "confirmed",
       receivedAt: FieldValue.serverTimestamp(),
     });
+    if (!shouldRefund) {
+      transaction.create(
+        db.collection("pickupTokens").doc(hash(pickupQrToken)),
+        { orderId, shopId: order.shopId, createdAt: FieldValue.serverTimestamp() },
+      );
+    }
     return { duplicate: false, status: nextStatus };
   });
 }
@@ -476,6 +505,9 @@ async function markPaidOrderRefundPending(db, orderId, uid) {
       status: "REFUND_PENDING",
       updatedAt: FieldValue.serverTimestamp(),
     });
+    if (order.pickupQrTokenHash) {
+      transaction.delete(db.collection("pickupTokens").doc(order.pickupQrTokenHash));
+    }
     return { status: "Refund Pending" };
   });
 }

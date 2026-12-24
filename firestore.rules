@@ -35,6 +35,11 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    match /sellerPresence/{shopId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
     match /orders/{orderId} {
       allow get, list: if isAdmin()
         || (signedIn() && resource.data.uid == request.auth.uid)

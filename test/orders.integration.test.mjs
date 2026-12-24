@@ -7,7 +7,7 @@ import { getFirestore, Timestamp } from "firebase-admin/firestore";
 
 const require = createRequire(import.meta.url);
 const { markPaid, reserveOrder, hash } = require("../functions/modules/orderService.js");
-const { collectOrder } = require("../functions/modules/sellerService.js");
+const { collectOrder, createWalkInBill } = require("../functions/modules/sellerService.js");
 const projectId = "demo-smartbite";
 let app;
 let db;
@@ -22,11 +22,19 @@ before(() => {
   db = getFirestore(app);
 });
 
+test("ordering is rejected when the seller screen is offline", async () => {
+  const fixture = await createFixture({ sellerOnline: false });
+  await assert.rejects(
+    reserveOrder(db, orderInput({ ...fixture, uid: "buyer-shop-offline" })),
+    /Ordering is paused because this shop is offline/,
+  );
+});
+
 after(async () => {
   if (app) await deleteApp(app);
 });
 
-async function createFixture({ stock = 1, reserved = 0, orderLimit = 10 } = {}) {
+async function createFixture({ stock = 1, reserved = 0, orderLimit = 10, sellerOnline = true } = {}) {
   const suffix = randomBytes(8).toString("hex");
   const shopId = `test-shop-${suffix}`;
   const slotId = `${shopId}-slot`;
@@ -36,6 +44,11 @@ async function createFixture({ stock = 1, reserved = 0, orderLimit = 10 } = {}) 
   const now = Date.now();
   await Promise.all([
     db.collection("shops").doc(shopId).set({ active: true, canteenId: "test-canteen" }),
+    db.collection("sellerPresence").doc(shopId).set({
+      shopId,
+      online: sellerOnline,
+      lastSeenAt: Timestamp.fromMillis(now),
+    }),
     slotRef.set({
       shopId,
       mode: "immediate",
@@ -153,6 +166,7 @@ test("a duplicate successful payment event consumes reserved stock once", async 
   assert.equal(item.get("reserved"), 0);
   assert.equal(order.get("status"), "Confirmed");
   assert.ok(processedEvents.exists);
+  assert.ok(pickupToken.exists);
 });
 
 test("a late payment with no available stock is marked Refund Pending", async () => {
@@ -233,15 +247,46 @@ test("a QR token can collect a ready order only once and in its assigned shop", 
     status: "Ready",
     pickupQrTokenHash: hash(pickupQrToken),
   });
+  await db.collection("pickupTokens").doc(hash(pickupQrToken)).set({
+    orderId,
+    shopId: fixture.shopId,
+  });
 
   const scans = await Promise.allSettled([
-    collectOrder(db, { orderId, shopId: fixture.shopId, pickupQrToken }),
-    collectOrder(db, { orderId, shopId: fixture.shopId, pickupQrToken }),
+    collectOrder(db, { shopId: fixture.shopId, pickupQrToken }),
+    collectOrder(db, { shopId: fixture.shopId, pickupQrToken }),
   ]);
   assert.equal(scans.filter((scan) => scan.status === "fulfilled").length, 1);
   assert.equal(scans.filter((scan) => scan.status === "rejected").length, 1);
-  await assert.rejects(collectOrder(db, { orderId, shopId: `${fixture.shopId}-other`, pickupQrToken }));
+  await assert.rejects(collectOrder(db, { shopId: `${fixture.shopId}-other`, pickupQrToken }));
   const order = await db.collection("orders").doc(orderId).get();
+  const pickupToken = await db.collection("pickupTokens").doc(order.get("pickupQrTokenHash")).get();
   assert.equal(order.get("status"), "Collected");
   assert.equal(order.get("pickupQrTokenHash"), null);
+  assert.equal((await db.collection("pickupTokens").doc(hash(pickupQrToken)).get()).exists, false);
+});
+
+test("a walk-in bill uses server prices and cannot sell reserved stock", async () => {
+  const fixture = await createFixture({ stock: 3, reserved: 2 });
+  await assert.rejects(createWalkInBill(db, {
+    shopId: fixture.shopId,
+    uid: "seller-a",
+    items: [{ itemId: fixture.itemId, quantity: 2 }],
+    paymentMethod: "Cash",
+  }));
+  const bill = await createWalkInBill(db, {
+    shopId: fixture.shopId,
+    uid: "seller-a",
+    items: [{ itemId: fixture.itemId, quantity: 1 }],
+    paymentMethod: "Shop UPI",
+  });
+  const [item, billDoc] = await Promise.all([
+    fixture.itemRef.get(),
+    db.collection("bills").doc(bill.billId).get(),
+  ]);
+  assert.equal(bill.totalPaise, 1000);
+  assert.equal(item.get("stock"), 2);
+  assert.equal(item.get("reserved"), 2);
+  assert.equal(billDoc.get("paidOutsideApp"), true);
+  assert.equal(billDoc.get("paymentMethod"), "Shop UPI");
 });

@@ -770,6 +770,7 @@ button:disabled {
   .card.featured {
     grid-column: span 1;
   }
+
   .card.featured .cardImgWrap {
     height: 220px;
   }
@@ -832,4 +833,50 @@ button:disabled {
   .receipt-card {
     padding: 0 20px;
   }
+}
+
+.googleBtn[hidden] { display: none !important; }
+.orderChoices { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 20px; }
+.orderChoices label, .customerPhoneLabel { display: grid; gap: 6px; color: var(--cream); font-weight: 600; }
+.shopOrderStatus { margin: -8px 0 18px; color: var(--text-dim); }
+.orderChoices select, #customerPhone {
+  min-height: 46px; padding: 10px 12px; border-radius: 10px;
+  background: #0d0d0d; color: var(--cream); border: 1px solid var(--glass-border);
+  font: inherit;
+}
+.menuLoadState { color: var(--text-dim); padding: 20px; }
+.stockBadgeWrap { color: var(--avocado); font-size: .82rem; }
+.stockBadgeWrap.outOfStockPill { color: #ff8a65; }
+#customerPhone { width: 100%; box-sizing: border-box; margin: 8px 0 12px; }
+#checkoutBtn:disabled { opacity: .5; cursor: not-allowed; }
+.pickupQr {
+  display: grid; justify-items: center; gap: 10px; margin-top: 16px;
+  padding: 14px; border: 1px solid var(--glass-border); border-radius: 14px;
+  color: var(--cream); overflow-wrap: anywhere;
+}
+.pickupQr p { margin: 0; }
+.pickupQr input {
+  width: 100%; box-sizing: border-box; text-align: center; padding: 8px;
+  color: var(--cream); background: #0d0d0d; border: 1px solid var(--glass-border);
+}
+.orderActions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.orderActions button { min-height: 42px; padding: 8px 14px; }
+.privateOrderLink { margin-top: 10px; }
+.order-tracker { display: flex; justify-content: space-between; gap: 4px; padding: 14px 0; }
+.order-tracker .tracker-step { flex: 1; text-align: center; color: var(--text-dim); font-size: .72rem; }
+.order-tracker .step-icon {
+  display: grid; place-items: center; width: 25px; height: 25px; margin: 0 auto 5px;
+  border: 1px solid var(--glass-border); border-radius: 50%;
+}
+.order-tracker .tracker-step.done .step-icon,
+.order-tracker .tracker-step.active .step-icon { background: var(--avocado); color: #000; border-color: var(--avocado); }
+.status-awaiting-payment .tracker-step:first-child,
+.status-confirmed .tracker-step:nth-child(2),
+.status-ready .tracker-step:nth-child(3),
+.status-collected .tracker-step:nth-child(4) { color: var(--avocado); }
+.liveOrderItem { overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .orderChoices { display: grid; grid-template-columns: 1fr; }
+  .orderChoices select { width: 100%; }
+  .cartFooter { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
 }

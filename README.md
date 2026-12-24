@@ -3,26 +3,24 @@
 A real-time canteen ordering system built with HTML, CSS, JavaScript and Firebase.
 
 ## Features
-- 🔐 Email & Phone (OTP) authentication
-- 🛒 Real-time cart and order tracking
-- 💳 UPI, Card and Cash payments
-- 📱 Mobile UPI deep-link (auto-opens UPI app with exact amount)
-- 🔒 Dynamic QR code with locked payment amount
-- 👨‍💼 Admin panel with live order management
+- 🔐 Guest and email authentication
+- 🛒 Live sample menu, cart, and private order tracking
+- 💳 Cashfree Sandbox checkout for customer orders
+- 📷 Seller order queue, pickup scanning, and walk-in billing
 
 ## Tech Stack
 - HTML, CSS, JavaScript
 - Firebase Authentication
-- Firebase Firestore (real-time database)
-- Firebase Hosting
+- Firebase Firestore and local emulators
+- Firebase Functions emulator
 
-## Existing browser prototype
+## Root app local integration
 
-The root `index.html` and `admin.html` are the original browser prototype. They
-still contain the old personal-QR payment and client-side Firestore operations;
-do not use those flows with real customers or deploy the prototype as a
-production ordering system. They will be replaced after the security and
-customer/seller/admin UI phases are approved.
+The root `index.html` customer screen and `admin.html` seller screen connect
+only to the Firebase emulators. The old personal UPI QR and manual "I Have
+Paid" flow are removed. Customer orders use Cashfree Sandbox, and order, stock,
+payment, collection, and walk-in bill writes go through local Functions.
+`smartbite/` is a separate prototype and is not part of this flow.
 
 ## Local Firebase emulator foundation
 
@@ -31,35 +29,49 @@ development only so far. Nothing in this repository has been deployed. Do not
 deploy these files until the project owner approves it; deploying Cloud
 Functions requires the Firebase Blaze plan.
 
-1. Install Node.js 22 and run `npm install` in the repository root and
-   `npm install` in `functions/`.
-2. To exercise Cashfree requests, create `functions/.secret.local` with
+1. In Codespaces, install Node.js 22 and run `npm install` in the repository
+   root and `npm install` in `functions/`.
+2. To exercise the external Cashfree **Sandbox** API, create
+   `functions/.secret.local` with
    `CASHFREE_APP_ID`, `CASHFREE_SECRET_KEY`, and `CASHFREE_WEBHOOK_SECRET`
    populated only from Cashfree **Sandbox** credentials. The file is ignored by
-   Git. Never put production credentials in this file or in client code.
+   Git. Never use production keys or put credentials in client code.
 3. Start local Auth, Firestore, Functions, and Pub/Sub emulators with
-   `npm run emulators`.
-   The Emulator Suite UI is available at `http://127.0.0.1:4000`.
-4. In another terminal, seed sample data using
+   `npm run emulators`. Forward Ports `9099`, `8080`, `5001`, `8085`, `4000`,
+   and `5500` in Codespaces, keeping them private. The Emulator Suite UI is at
+   the forwarded port `4000`.
+4. In another terminal, seed the sample canteen using
    `FIREBASE_PROJECT_ID=demo-smartbite FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run seed:emulator`.
    The script refuses to run outside the `demo-smartbite` project or without
    the Firestore emulator host set.
-5. Create a test user in the Auth Emulator UI. To grant that emulator user the
-   admin claim, run
-   `FIREBASE_PROJECT_ID=demo-smartbite FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 npm run bootstrap:admin:emulator -- <user-uid>`.
-   This helper refuses to run against any other project or without the Auth
-   emulator.
-6. To bootstrap the first admin in a real Firebase project, install trusted
-   Firebase Admin credentials outside the repository, then run from
-   `functions/`:
-   `GOOGLE_APPLICATION_CREDENTIALS=/secure/path/admin-service-account.json FIREBASE_PROJECT_ID=<project-id> npm run bootstrap:admin -- <user-uid> --confirm-project=<project-id>`.
-   The command requires an explicit matching project confirmation, refuses
-   emulator/demo projects, and only assigns an account with no existing role.
-   Never commit the credentials file.
-7. Run `npm run test:unit` for Cashfree signature/payment helpers,
+5. In another terminal, start the root static app with
+   `python3 -m http.server 5500 --bind 0.0.0.0`, then open the forwarded
+   `5500` URL. The client recognizes the Codespaces forwarded hostnames and
+   connects over HTTPS to the forwarded local emulator ports; non-local,
+   non-Codespaces hosts are refused.
+6. On the customer page, choose **Continue as guest** and place a sample
+   account order later. To create the seller account, use the Sign Up form,
+   then find its UID in the Auth Emulator UI and grant its seeded shop claim:
+   `FIREBASE_PROJECT_ID=demo-smartbite FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run bootstrap:seller:emulator -- <seller-uid> sample-cafe`.
+   Sign in to `admin.html` with that email/password (sign out and back in if
+   already signed in so the custom claim refreshes). The seller page must stay
+   open and online; ordering is paused when its presence lease expires.
+7. Enter a real-looking phone number with country code in the customer cart,
+   add **Sample Drop Burger**, choose an open pickup slot, and pay in the
+   Cashfree Sandbox modal. On return, use **Check payment** if the live status
+   has not updated. The Cashfree test card table currently documents Visa
+   `4706131211212123`, expiry `03/2028`, CVV `123`, name `Test`, and OTP
+   `111000`; use only Cashfree's current Sandbox test data if the provider
+   changes it.
+8. When the customer tracker says **Confirmed**, click **Ready** in the seller
+   queue. Show the customer pickup QR to the seller camera, or copy/type its
+   long code in **Scan pickup**. The order should transition once to
+   **Collected**. **Walk-in bill** accepts Cash or Shop UPI paid outside the
+   app and deducts the same unreserved stock through a server transaction.
+9. Run `npm run test:unit` for Cashfree signature/payment helpers,
    `npm run test:rules` for Firestore authorization, and
    `npm run test:integration` for stock reservation, duplicate payment, and
-   one-time collection scenarios.
+   rate limits, offline seller pause, one-time collection, and walk-in billing.
 
 The emulator seed contains one clearly labelled Sample canteen, two Sample
 shops, four Sample menu items, and immediate/scheduled Sample pickup slots.
@@ -69,8 +81,8 @@ only trusted server code can assign roles. The backend reserves stock and slot
 capacity transactionally, creates Cashfree sandbox orders from server-priced
 items, verifies signed/idempotent webhooks, and checks provider payment status
 before releasing expired reservations. A late successful payment with no
-available stock becomes Refund Pending. The customer, seller, and admin
-screens are not yet connected to these endpoints.
+available stock becomes Refund Pending. The root customer and seller screens
+are connected to these local endpoints.
 
 The local Functions emulator can run these handlers without deploying. A
 production Cloud Functions deployment, including its scheduled expiry

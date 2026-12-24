@@ -23,10 +23,10 @@ const shops = [
   { id: "sample-grill", name: "Sample Grill", canteenId: "sample-campus", label: "Sample", sample: true, active: true },
 ];
 const items = [
-  { id: "sample-cafe-burger", shopId: "sample-cafe", name: "Sample Drop Burger", price: 100, pricePaise: 10000, stock: 8, reserved: 0 },
-  { id: "sample-cafe-fries", shopId: "sample-cafe", name: "Sample Fries", price: 50, pricePaise: 5000, stock: 12, reserved: 0 },
-  { id: "sample-grill-sandwich", shopId: "sample-grill", name: "Sample Grill Sandwich", price: 70, pricePaise: 7000, stock: 6, reserved: 0 },
-  { id: "sample-grill-tea", shopId: "sample-grill", name: "Sample Tea", price: 20, pricePaise: 2000, stock: 15, reserved: 0 },
+  { id: "sample-cafe-burger", shopId: "sample-cafe", name: "Sample Drop Burger", price: 100, pricePaise: 10000, stock: 8, reserved: 0, active: true },
+  { id: "sample-cafe-fries", shopId: "sample-cafe", name: "Sample Fries", price: 50, pricePaise: 5000, stock: 12, reserved: 0, active: true },
+  { id: "sample-grill-sandwich", shopId: "sample-grill", name: "Sample Grill Sandwich", price: 70, pricePaise: 7000, stock: 6, reserved: 0, active: true },
+  { id: "sample-grill-tea", shopId: "sample-grill", name: "Sample Tea", price: 20, pricePaise: 2000, stock: 15, reserved: 0, active: true },
 ];
 
 const batch = db.batch();

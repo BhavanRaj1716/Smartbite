@@ -12,6 +12,8 @@
   
   <!-- Canvas Confetti CDN -->
   <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+  <script src="https://sdk.cashfree.com/js/v3/cashfree.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 
   <link rel="stylesheet" href="style.css">
 </head>
@@ -84,6 +86,7 @@
         <button class="authSubmit btn" id="signupBtn">JOIN DROP</button>
       </div>
 
+      <button class="authSubmit btn" id="guestBtn" type="button">Continue as guest</button>
       <p id="authError" class="authError" style="display:none;"></p>
     </div>
   </div>
@@ -171,6 +174,11 @@
     <!-- Menu Section -->
     <section class="menu-section" id="menuSection">
       <h2 class="section-title">THE FLAVOUR GRID</h2>
+      <div class="orderChoices">
+        <label>Shop <select id="shopPicker" aria-label="Choose a shop"></select></label>
+        <label>Pickup <select id="pickupSlotPicker" aria-label="Choose a pickup time"></select></label>
+      </div>
+      <p id="shopOrderStatus" class="shopOrderStatus">Checking shop status…</p>
       
       <div class="categoryTabs">
         <button class="catTab active btn" onclick="filterCategory('all')">🔥 All Items</button>
@@ -501,29 +509,9 @@
           <span id="totalPrice">₹0</span>
         </div>
 
-        <select id="paymentMethod" onchange="handlePaymentChange()">
-          <option value="">Select</option>
-          <option value="UPI">UPI</option>
-          <option value="Cash">Cash</option>
-        </select>
-
-        <p class="payLabel">How would you like to pay?</p>
-        <div class="payment-toggle">
-          <button class="pay-btn btn" id="payBtnUPI" onclick="selectPayment('UPI')">&#128241; UPI</button>
-          <button class="pay-btn btn" id="payBtnCash" onclick="selectPayment('Cash')">&#128181; Cash</button>
-        </div>
-
-        <div id="upiSection" class="upiBox" style="display:none;">
-          <p class="upiLabel" id="upiLabel">Scan & Pay</p>
-          <img id="upiQR" src="" alt="UPI QR" class="upiQR" style="display:none;">
-          <p>UPI ID: <b id="upiIdText"></b></p>
-          <p>Amount: <b style="color:var(--mango)">₹<span id="upiAmount">0</span></b></p>
-          <p id="upiNote" style="font-size:0.8rem; opacity:0.8; margin-top:10px;"></p>
-          <a id="upiPayBtn" href="#" class="btn" style="display:none; width:100%; padding:12px; background:var(--fire); color:#fff; border-radius:50px; text-decoration:none; margin-top:10px;">📱 Open UPI App</a>
-          <button id="upiConfirmBtn" onclick="confirmUpiPayment()" class="btn upiConfirmBtn">&#10004; I Have Paid</button>
-        </div>
-
-        <button id="checkoutBtn" onclick="checkout()" class="checkoutBtn btn">PLACE ORDER &#128293;</button>
+        <label class="customerPhoneLabel" for="customerPhone">Phone for Cashfree checkout</label>
+        <input id="customerPhone" type="tel" autocomplete="tel" placeholder="+919999999999">
+        <button id="checkoutBtn" class="checkoutBtn btn" disabled>PAY SECURELY WITH CASHFREE</button>
       </div>
     </aside>
 
@@ -573,15 +561,6 @@
       const overlay = document.getElementById('cartOverlay');
       sidebar.classList.toggle('open');
       overlay.classList.toggle('active');
-    };
-
-    // Custom Payment Toggle UI
-    window.selectPayment = function(method) {
-      document.getElementById('paymentMethod').value = method;
-      document.getElementById('payBtnUPI').classList.toggle('active', method === 'UPI');
-      document.getElementById('payBtnCash').classList.toggle('active', method === 'Cash');
-      // Trigger the existing handler in script.js
-      window.handlePaymentChange();
     };
 
     // Receipt Drop Logic

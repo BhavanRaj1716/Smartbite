@@ -21,6 +21,7 @@ before(async () => {
     const db = context.firestore();
     await setDoc(doc(db, "shops", "shop-a"), { active: true });
     await setDoc(doc(db, "shops", "shop-b"), { active: true });
+    await setDoc(doc(db, "sellerPresence", "shop-a"), { shopId: "shop-a", online: true });
     await setDoc(doc(db, "orders", "owned"), { uid: "customer-a", shopId: "shop-a", total: 10 });
     await setDoc(doc(db, "orders", "other-shop"), { uid: "customer-b", shopId: "shop-b", total: 10 });
     await setDoc(doc(db, "items", "menu-item"), { shopId: "shop-a", price: 10, stock: 1 });
@@ -36,6 +37,7 @@ test("customers can read only their own orders", async () => {
   const db = testEnv.authenticatedContext("customer-a").firestore();
   await assertSucceeds(getDoc(doc(db, "orders", "owned")));
   await assertFails(getDoc(doc(db, "orders", "other-shop")));
+  await assertSucceeds(getDoc(doc(db, "sellerPresence", "shop-a")));
 });
 
 test("a seller can read orders for assigned shops, not another shop", async () => {
@@ -67,4 +69,6 @@ test("clients cannot change item prices, stock, orders, or payments", async () =
 test("unknown documents are denied by default", async () => {
   const db = testEnv.authenticatedContext("customer-a").firestore();
   await assertFails(getDoc(doc(db, "privateData", "secret")));
+  await assertFails(setDoc(doc(db, "sellerPresence", "shop-a"), { online: true }));
+  await assertFails(setDoc(doc(db, "pickupTokens", "opaque-token-hash"), { orderId: "owned" }));
 });
