@@ -1,4 +1,4 @@
-import { auth, db, functions } from "./firebase-client.js";
+import { assertEmulatorsReady, auth, db, functions } from "./firebase-client.js";
 import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
@@ -12,6 +12,16 @@ import {
   where,
 } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { httpsCallable } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-functions.js";
+
+try {
+  await assertEmulatorsReady();
+  document.getElementById("emulatorGate").hidden = true;
+} catch (error) {
+  console.error("SmartBite seller screen is blocked because its local Firebase emulators are unavailable.", error);
+  document.getElementById("emulatorGate").textContent =
+    "SmartBite is blocked. Start Auth, Firestore, and Functions with project demo-smartbite, then reload.";
+  throw error;
+}
 
 const markOrderReady = httpsCallable(functions, "markOrderReady");
 const collectOrder = httpsCallable(functions, "collectOrder");
@@ -323,7 +333,6 @@ function stopCamera() {
   }
 }
 
-document.getElementById("adminGoogleBtn").hidden = true;
 document.getElementById("sellerLoginBtn").addEventListener("click", async () => {
   errorOutput.textContent = "";
   const email = document.getElementById("sellerEmail").value.trim();

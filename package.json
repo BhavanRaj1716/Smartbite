@@ -7,6 +7,7 @@
     "test:integration": "firebase emulators:exec --project demo-smartbite --only firestore \"node --test test/orders.integration.test.mjs\"",
     "test:unit": "node --test test/payments.unit.test.mjs",
     "seed:emulator": "node scripts/seed-emulator.mjs",
+    "dev:emulator": "node scripts/emulator-dev-server.mjs",
     "bootstrap:admin:emulator": "node scripts/bootstrap-admin-emulator.mjs",
     "bootstrap:seller:emulator": "node functions/scripts/bootstrap-seller-emulator.mjs"
   },

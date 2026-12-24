@@ -1,4 +1,4 @@
-import { auth, db, functions } from "./firebase-client.js";
+import { assertEmulatorsReady, auth, db, functions } from "./firebase-client.js";
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -17,6 +17,16 @@ import {
   where,
 } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import { httpsCallable } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-functions.js";
+
+try {
+  await assertEmulatorsReady();
+  document.getElementById("emulatorGate").hidden = true;
+} catch (error) {
+  console.error("SmartBite is blocked because its local Firebase emulators are unavailable.", error);
+  document.getElementById("emulatorGate").textContent =
+    "SmartBite is blocked. Start Auth, Firestore, and Functions with project demo-smartbite, then reload.";
+  throw error;
+}
 
 const createCashfreeOrder = httpsCallable(functions, "createCashfreeOrder");
 const getPrivateOrder = httpsCallable(functions, "getPrivateOrder");
@@ -624,7 +634,6 @@ document.getElementById("guestBtn").addEventListener("click", async () => {
     showAuthError(error.message);
   }
 });
-document.getElementById("googleBtn").hidden = true;
 document.getElementById("forgotPassword").addEventListener("click", async (event) => {
   event.preventDefault();
   const email = document.getElementById("loginEmail").value.trim();

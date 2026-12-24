@@ -880,3 +880,22 @@ button:disabled {
   .orderChoices select { width: 100%; }
   .cartFooter { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
 }
+.emulatorGate {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: #17120f;
+  color: #fff;
+  text-align: center;
+  font-family: var(--font-body);
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.emulatorGate[hidden] {
+  display: none;
+}

@@ -251,3 +251,19 @@ body {
   .sellerReadyBtn { width: 100%; }
   .sellerToolbar .sellerAction { flex: 1; }
 }
+.emulatorGate {
+  position: fixed;
+  inset: 0;
+  z-index: 99999;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: #0d0d0d;
+  color: #fff;
+  text-align: center;
+  font: 600 1rem/1.5 sans-serif;
+}
+
+.emulatorGate[hidden] {
+  display: none;
+}

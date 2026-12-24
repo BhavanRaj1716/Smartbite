@@ -37,21 +37,24 @@ Functions requires the Firebase Blaze plan.
    populated only from Cashfree **Sandbox** credentials. The file is ignored by
    Git. Never use production keys or put credentials in client code.
 3. Start local Auth, Firestore, Functions, and Pub/Sub emulators with
-   `npm run emulators`. Forward Ports `9099`, `8080`, `5001`, `8085`, `4000`,
-   and `5500` in Codespaces, keeping them private. The Emulator Suite UI is at
-   the forwarded port `4000`.
+   `npm run emulators`. Auth, Firestore, Functions, and the Emulator Suite UI
+   bind to loopback only; do not forward their ports. Their browser
+   requests are proxied locally by the root app, so no GitHub token is exposed
+   to client code.
 4. In another terminal, seed the sample canteen using
    `FIREBASE_PROJECT_ID=demo-smartbite FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run seed:emulator`.
    The script refuses to run outside the `demo-smartbite` project or without
    the Firestore emulator host set.
-5. In another terminal, start the root static app with
-   `python3 -m http.server 5500 --bind 0.0.0.0`, then open the forwarded
-   `5500` URL. The client recognizes the Codespaces forwarded hostnames and
-   connects over HTTPS to the forwarded local emulator ports; non-local,
-   non-Codespaces hosts are refused.
+5. In another terminal, run `npm run dev:emulator`. Forward only port `5500` as
+   **Private**, then open the app's Codespaces URL. The client sends Auth, Firestore,
+   and Functions emulator traffic through that same forwarded HTTPS origin;
+   the local server proxies it to `127.0.0.1`. Do not make any port public.
+   The app stays blocked until all three emulators respond for `demo-smartbite`.
 6. On the customer page, choose **Continue as guest** and place a sample
    account order later. To create the seller account, use the Sign Up form,
-   then find its UID in the Auth Emulator UI and grant its seeded shop claim:
+   then find its UID from the local Auth emulator and grant its seeded shop claim:
+   `curl -sS http://127.0.0.1:9099/emulator/v1/projects/demo-smartbite/accounts`
+   returns the emulator users and their `localId` values.
    `FIREBASE_PROJECT_ID=demo-smartbite FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 npm run bootstrap:seller:emulator -- <seller-uid> sample-cafe`.
    Sign in to `admin.html` with that email/password (sign out and back in if
    already signed in so the custom claim refreshes). The seller page must stay
