@@ -1,11 +1,12 @@
 # Firebase
 .firebase/
 .firebaserc
-firebase.json
 
 # Environment
 .env
 .env.*
+.secret.local
+functions/.secret.local
 
 # OS
 .DS_Store
