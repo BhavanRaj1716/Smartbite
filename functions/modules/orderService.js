@@ -6,6 +6,8 @@ const { HttpsError } = require("firebase-functions/v2/https");
 const ORDER_LIMIT = 12;
 const RATE_WINDOW_MS = 10 * 60 * 1000;
 const MAX_ORDERS_PER_WINDOW = 5;
+const CASHFREE_MIN_EXPIRY_MS = 15 * 60 * 1000;
+const RESERVATION_EXPIRY_MS = 20 * 60 * 1000;
 
 function hash(value) {
   return crypto.createHash("sha256").update(value).digest("hex");
@@ -81,11 +83,42 @@ async function reserveOrder(db, input) {
       if (!existingOrder.exists || existingOrder.get("uid") !== uid) {
         throw new HttpsError("internal", "The prior checkout request could not be recovered.");
       }
-      transaction.update(existingOrderRef, { privateOrderTokenHash: hash(privateToken) });
+      const existingData = existingOrder.data();
+      const existingExpiresAt = existingData.expiresAt?.toMillis();
+      const updates = { privateOrderTokenHash: hash(privateToken) };
+      if (
+        existingData.status === "Awaiting Payment"
+        && existingData.paymentSessionId == null
+        && existingData.reservationHeld === true
+        && Number.isFinite(existingExpiresAt)
+        && existingExpiresAt > nowMs
+        && existingExpiresAt - nowMs <= CASHFREE_MIN_EXPIRY_MS
+      ) {
+        const existingSlotRef = db.collection("pickupSlots").doc(existingData.slotId);
+        const existingSlot = existingData.slotId === slotId
+          ? slotSnap
+          : await transaction.get(existingSlotRef);
+        const existingSlotEndsAt = existingSlot.get("endsAt")?.toMillis();
+        if (
+          !existingSlot.exists
+          || existingSlot.get("shopId") !== existingData.shopId
+          || existingSlot.get("active") !== true
+          || !Number.isFinite(existingSlotEndsAt)
+          || existingSlotEndsAt <= nowMs + RESERVATION_EXPIRY_MS
+        ) {
+          throw new HttpsError(
+            "failed-precondition",
+            "This pickup slot ends too soon to restart payment. Choose a later slot.",
+          );
+        }
+        updates.expiresAt = Timestamp.fromMillis(nowMs + RESERVATION_EXPIRY_MS);
+        existingData.expiresAt = updates.expiresAt;
+      }
+      transaction.update(existingOrderRef, updates);
       return {
         id: existingOrder.id,
         privateToken,
-        data: existingOrder.data(),
+        data: existingData,
         alreadyCreated: true,
       };
     }
@@ -118,7 +151,7 @@ async function reserveOrder(db, input) {
       !Number.isFinite(startsAt)
       || !Number.isFinite(endsAt)
       || endsAt <= startsAt
-      || nowMs >= endsAt
+      || endsAt <= nowMs + RESERVATION_EXPIRY_MS
       || (slotMode === "immediate" && nowMs < startsAt)
       || (slotMode === "scheduled" && startsAt <= nowMs)
     ) {
@@ -181,7 +214,7 @@ async function reserveOrder(db, input) {
       throw new HttpsError("invalid-argument", "The Cashfree order total must be at least INR 1.");
     }
 
-    const expiresAt = Timestamp.fromMillis(Math.min(nowMs + 15 * 60 * 1000, endsAt));
+    const expiresAt = Timestamp.fromMillis(nowMs + RESERVATION_EXPIRY_MS);
     for (let index = 0; index < itemSnaps.length; index += 1) {
       transaction.update(itemRefs[index], {
         reserved: (itemSnaps[index].get("reserved") ?? 0) + items[index].quantity,

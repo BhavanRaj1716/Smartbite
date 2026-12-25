@@ -30,11 +30,25 @@ test("ordering is rejected when the seller screen is offline", async () => {
   );
 });
 
+test("ordering is rejected when a pickup slot ends within twenty minutes", async () => {
+  const fixture = await createFixture({ slotEndsInMs: 20 * 60 * 1000 });
+  await assert.rejects(
+    reserveOrder(db, orderInput({ ...fixture, uid: "buyer-near-slot-end" })),
+    /This pickup slot is closed/,
+  );
+});
+
 after(async () => {
   if (app) await deleteApp(app);
 });
 
-async function createFixture({ stock = 1, reserved = 0, orderLimit = 10, sellerOnline = true } = {}) {
+async function createFixture({
+  stock = 1,
+  reserved = 0,
+  orderLimit = 10,
+  sellerOnline = true,
+  slotEndsInMs = 60 * 60 * 1000,
+} = {}) {
   const suffix = randomBytes(8).toString("hex");
   const shopId = `test-shop-${suffix}`;
   const slotId = `${shopId}-slot`;
@@ -53,7 +67,7 @@ async function createFixture({ stock = 1, reserved = 0, orderLimit = 10, sellerO
       shopId,
       mode: "immediate",
       startsAt: Timestamp.fromMillis(now - 60_000),
-      endsAt: Timestamp.fromMillis(now + 600_000),
+      endsAt: Timestamp.fromMillis(now + slotEndsInMs),
       orderLimit,
       reservedCount: 0,
       active: true,
@@ -92,6 +106,22 @@ test("two buyers cannot reserve the last item", async () => {
   const slot = await fixture.slotRef.get();
   assert.equal(item.get("stock") - item.get("reserved"), 0);
   assert.equal(slot.get("reservedCount"), 1);
+});
+
+test("retrying an unstarted checkout refreshes a reused reservation expiry below Cashfree's minimum", async () => {
+  const fixture = await createFixture();
+  const input = orderInput({ ...fixture, uid: "buyer-expiry-retry" });
+  const first = await reserveOrder(db, input);
+  const shortExpiry = Timestamp.fromMillis(Date.now() + 14 * 60 * 1000);
+  await db.collection("orders").doc(first.id).update({ expiresAt: shortExpiry });
+
+  const retry = await reserveOrder(db, input);
+
+  assert.equal(retry.id, first.id);
+  assert.equal(retry.alreadyCreated, true);
+  assert.ok(retry.data.expiresAt.toMillis() - Date.now() > 15 * 60 * 1000);
+  const savedOrder = await db.collection("orders").doc(first.id).get();
+  assert.equal(savedOrder.get("expiresAt").toMillis(), retry.data.expiresAt.toMillis());
 });
 
 test("the minimum Cashfree amount is applied to the full cart, not each item", async () => {
