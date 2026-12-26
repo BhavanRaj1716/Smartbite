@@ -241,7 +241,7 @@ function startOrdersListener() {
   if (ordersUnsubscribe) ordersUnsubscribe();
   const ordersError = document.getElementById("ordersError");
   if (ordersError) ordersError.hidden = true;
-  const ownShopOrders = query(collection(db, "orders"), where("shopId", "==", shopId));
+  const ownShopOrders = query(collection(db, "orders"), where("shopId", "==", shopId), where("status", "in", ["Awaiting Payment", "Confirmed", "Ready", "Refund Pending"]));
   ordersUnsubscribe = onSnapshot(ownShopOrders, (snapshot) => {
     if (ordersError) ordersError.hidden = true;
     const orders = snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }));

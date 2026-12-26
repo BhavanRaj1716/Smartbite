@@ -492,7 +492,7 @@ function startShopListeners() {
 function isPickupSlotOpen(slot, now) {
   if (!sellerOnline || slot.shopId !== selectedShopId || slot.active === false) return false;
   if (!Number.isSafeInteger(slot.reservedCount) || !Number.isSafeInteger(slot.orderLimit)) return false;
-  if (slot.reservedCount >= slot.orderLimit) return false;
+  if (slot.isFull === true || slot.reservedCount >= slot.orderLimit) return false;
   if (slot.mode === "immediate") return true;
   if (slot.mode === "scheduled") {
     const startsAt = slot.startsAt?.toMillis?.();
