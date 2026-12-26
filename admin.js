@@ -7,7 +7,11 @@ import {
 import {
   collection,
   onSnapshot,
+  query,
+  where,
 } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+
+const ACTIVE_ORDER_STATUSES = ["Awaiting Payment", "Confirmed", "Ready", "Refund Pending"];
 
 try {
   await assertEmulatorsReady();
@@ -198,7 +202,9 @@ function startAdminSession(user) {
     console.error("Admin presence query failed.", error);
   }));
 
-  unsubscribers.push(onSnapshot(collection(db, "orders"), (snapshot) => {
+  unsubscribers.push(onSnapshot(
+    query(collection(db, "orders"), where("status", "in", ACTIVE_ORDER_STATUSES)),
+    (snapshot) => {
     const next = new Map();
     snapshot.docs.forEach((entry) => {
       const order = entry.data();

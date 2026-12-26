@@ -52,14 +52,18 @@ for (const shop of shops) {
     ["scheduled", 60, 75],
   ]) {
     const slotId = `${shop.id}-${mode}`;
+    const orderLimit = 10;
+    const shardCount = Math.min(16, orderLimit);
     batch.set(db.collection("pickupSlots").doc(slotId), {
       shopId: shop.id,
       canteenId: "sample-campus",
       mode,
       startsAt: Timestamp.fromMillis(now + startsInMinutes * 60 * 1000),
       endsAt: Timestamp.fromMillis(now + endsInMinutes * 60 * 1000),
-      orderLimit: 10,
+      orderLimit,
       reservedCount: 0,
+      shardCount,
+      isFull: false,
       active: true,
       label: "Sample",
       sample: true,

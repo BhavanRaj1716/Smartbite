@@ -172,9 +172,15 @@ async function notifyNewOrder(order) {
   showToast(`New order from ${order.name || "customer"}.`);
 }
 
+const ACTIVE_ORDER_STATUSES = ["Awaiting Payment", "Confirmed", "Ready", "Refund Pending"];
+
 function startOrdersListener() {
   if (ordersUnsubscribe) ordersUnsubscribe();
-  const ownShopOrders = query(collection(db, "orders"), where("shopId", "==", shopId));
+  const ownShopOrders = query(
+    collection(db, "orders"),
+    where("shopId", "==", shopId),
+    where("status", "in", ACTIVE_ORDER_STATUSES),
+  );
   ordersUnsubscribe = onSnapshot(ownShopOrders, (snapshot) => {
     const orders = snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }));
     snapshot.docChanges().forEach((change) => {

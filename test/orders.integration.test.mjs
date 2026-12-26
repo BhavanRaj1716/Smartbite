@@ -7,8 +7,21 @@ const require = createRequire(import.meta.url);
 const functionsRequire = createRequire(new URL("../functions/package.json", import.meta.url));
 const { initializeApp, deleteApp } = functionsRequire("firebase-admin/app");
 const { getFirestore, Timestamp } = functionsRequire("firebase-admin/firestore");
-const { getPrivateOrder, markPaid, markPaidOrderRefundPending, releaseReservation, reserveOrder, hash } = require("../functions/modules/orderService.js");
-const { resumeOrderPayment, syncCustomerPaymentStatus } = require("../functions/modules/paymentService.js");
+const {
+  BUSY_MESSAGE,
+  getPrivateOrder,
+  hash,
+  markPaid,
+  markPaidOrderRefundPending,
+  releaseReservation,
+  reserveOrder,
+  runTransactionWithRetry,
+} = require("../functions/modules/orderService.js");
+const {
+  resumeOrderPayment,
+  retryPendingPayments,
+  syncCustomerPaymentStatus,
+} = require("../functions/modules/paymentService.js");
 const { collectOrder, createWalkInBill, markOrderReady, updateItemStock } = require("../functions/modules/sellerService.js");
 const projectId = "demo-smartbite";
 let app;
@@ -914,4 +927,280 @@ test("concurrent collectOrder calls with the same 6-digit code collect the order
   assert.equal(codeDoc.exists, false);
   assert.equal(secretDoc.exists, false);
   assert.equal(qrDoc.exists, false);
+});
+
+async function sumSlotShards(slotId) {
+  const snap = await db.collection("pickupSlots").doc(slotId).collection("shards").get();
+  return snap.docs.reduce((sum, docSnap) => sum + (docSnap.get("count") ?? 0), 0);
+}
+
+test("sharded pickup slots never exceed orderLimit under concurrency, update isFull, and release the right shard", async () => {
+  const fixture = await createFixture({ stock: 20, orderLimit: 5 });
+  await fixture.slotRef.update({ shardCount: 3, isFull: false });
+  // Give each buyer a distinct item so this test isolates pickup slot sharding rather than item-doc contention.
+  const buyerItemIds = await Promise.all(
+    Array.from({ length: 12 }, async (_, idx) => {
+      const itemId = `${fixture.itemId}-buyer-${idx}`;
+      await db.collection("items").doc(itemId).set({
+        shopId: fixture.shopId,
+        name: `Shard item ${idx}`,
+        pricePaise: 1000,
+        stock: 5,
+        reserved: 0,
+        active: true,
+      });
+      return itemId;
+    }),
+  );
+
+  const results = await Promise.allSettled(
+    buyerItemIds.map((itemId, idx) =>
+      reserveOrder(db, orderInput({ ...fixture, itemId, uid: `buyer-shard-${idx}` })),
+    ),
+  );
+  const winners = results.filter((entry) => entry.status === "fulfilled").map((entry) => entry.value);
+  const rejections = results.filter((entry) => entry.status === "rejected").map((entry) => entry.reason);
+  const slotFullRejections = rejections.filter((err) => /This pickup slot is full/.test(err.message));
+
+  assert.equal(winners.length, 5, `Expected 5 winners, got ${winners.length}; rejections: ${rejections.map((e) => e.message).join(", ")}`);
+  assert.equal(slotFullRejections.length, 7, `Expected 7 slot-full rejections, got ${slotFullRejections.length}; rejections: ${rejections.map((e) => e.message).join(", ")}`);
+  assert.equal(await sumSlotShards(fixture.slotId), 5);
+  assert.equal((await fixture.slotRef.get()).get("reservedCount"), 0);
+  assert.equal((await fixture.slotRef.get()).get("isFull"), true);
+
+  // Release one specific order and confirm its exact shard decremented and isFull cleared.
+  const target = winners[0];
+  const shardRef = fixture.slotRef.collection("shards").doc(String(target.data.slotShard));
+  const beforeCount = (await shardRef.get()).get("count");
+  await releaseReservation(db, target.id, { reason: "Customer dropped" });
+  const afterCount = (await shardRef.get()).get("count");
+  assert.equal(afterCount, beforeCount - 1);
+  assert.equal(await sumSlotShards(fixture.slotId), 4);
+  assert.equal((await fixture.slotRef.get()).get("isFull"), false);
+
+  // Refill with a new buyer -> lands on the freed shard and sets isFull back to true.
+  const refilled = await reserveOrder(db, orderInput({ ...fixture, uid: "buyer-shard-refill" }));
+  assert.equal(refilled.data.slotShard, target.data.slotShard);
+  assert.equal(await sumSlotShards(fixture.slotId), 5);
+  assert.equal((await fixture.slotRef.get()).get("isFull"), true);
+
+  // Confirm an existing winner keeps its exact shard and never double-counts.
+  const retryWinner = winners[1];
+  const savedOrder = await db.collection("orders").doc(retryWinner.id).get();
+  assert.equal(savedOrder.get("slotShard"), retryWinner.data.slotShard);
+  assert.equal(await sumSlotShards(fixture.slotId), 5);
+});
+
+test("sharded late payments acquire a free shard, spill over safely, or mark Refund Pending when all shards are full", async () => {
+  const fixture = await createFixture({ stock: 10, orderLimit: 2 });
+  await fixture.slotRef.update({ shardCount: 2, isFull: false });
+  // Fill shard 0 (limit 1) and leave shard 1 (limit 1) free.
+  await fixture.slotRef.collection("shards").doc("0").set({ count: 1, limit: 1 });
+  await fixture.slotRef.collection("shards").doc("1").set({ count: 0, limit: 1 });
+
+  const orderId = randomBytes(16).toString("hex");
+  await Promise.all([
+    db.collection("orders").doc(orderId).set({
+      uid: "buyer-late-shard-spill",
+      shopId: fixture.shopId,
+      slotId: fixture.slotId,
+      slotShard: 0,
+      items: [{ itemId: fixture.itemId, name: "Test item", quantity: 1, unitPricePaise: 1000 }],
+      totalPaise: 1000,
+      status: "Cancelled",
+      paymentStatus: "EXPIRED",
+      reservationHeld: false,
+      cancelRequested: false,
+    }),
+    db.collection("payments").doc(orderId).set({ orderId, status: "EXPIRED" }),
+  ]);
+
+  const spilled = await markPaid(db, {
+    orderId,
+    paymentId: "cf-late-spill-1",
+    amountPaise: 1000,
+  });
+  assert.equal(spilled.status, "Confirmed");
+  assert.equal((await db.collection("orders").doc(orderId).get()).get("slotShard"), 1);
+  assert.equal(await sumSlotShards(fixture.slotId), 2);
+  assert.equal((await fixture.slotRef.get()).get("isFull"), true);
+
+  // Second late payment sees all shards full -> Refund Pending, shards remain at 2.
+  const overflowOrderId = randomBytes(16).toString("hex");
+  await Promise.all([
+    db.collection("orders").doc(overflowOrderId).set({
+      uid: "buyer-late-shard-full",
+      shopId: fixture.shopId,
+      slotId: fixture.slotId,
+      slotShard: 0,
+      items: [{ itemId: fixture.itemId, name: "Test item", quantity: 1, unitPricePaise: 1000 }],
+      totalPaise: 1000,
+      status: "Cancelled",
+      paymentStatus: "EXPIRED",
+      reservationHeld: false,
+      cancelRequested: false,
+    }),
+    db.collection("payments").doc(overflowOrderId).set({ orderId: overflowOrderId, status: "EXPIRED" }),
+  ]);
+  const refunded = await markPaid(db, {
+    orderId: overflowOrderId,
+    paymentId: "cf-late-full-1",
+    amountPaise: 1000,
+  });
+  assert.equal(refunded.status, "Refund Pending");
+  assert.equal(await sumSlotShards(fixture.slotId), 2);
+});
+
+test("migrating a slot from a single reservedCount counter to shards does not break existing orders", async () => {
+  const fixture = await createFixture({ stock: 10, reserved: 2, orderLimit: 3 });
+  const legacyOrderConfirmId = randomBytes(16).toString("hex");
+  const legacyOrderReleaseId = randomBytes(16).toString("hex");
+  const legacyIdempKey = randomUUID().replaceAll("-", "");
+  const legacyUid = "buyer-legacy-confirm";
+  await Promise.all([
+    fixture.slotRef.update({ reservedCount: 2 }),
+    db.collection("orders").doc(legacyOrderConfirmId).set({
+      uid: legacyUid,
+      shopId: fixture.shopId,
+      slotId: fixture.slotId,
+      items: [{ itemId: fixture.itemId, name: "Test item", quantity: 1, unitPricePaise: 1000 }],
+      totalPaise: 1000,
+      status: "Awaiting Payment",
+      paymentStatus: "PENDING",
+      reservationHeld: true,
+      cancelRequested: false,
+      expiresAt: Timestamp.fromMillis(Date.now() + 18 * 60 * 1000),
+    }),
+    db.collection("payments").doc(legacyOrderConfirmId).set({ orderId: legacyOrderConfirmId, status: "PENDING" }),
+    db.collection("orderIdempotency").doc(hash(`${legacyUid}:${legacyIdempKey}`)).set({
+      orderId: legacyOrderConfirmId,
+      uid: legacyUid,
+    }),
+    db.collection("orders").doc(legacyOrderReleaseId).set({
+      uid: "buyer-legacy-release",
+      shopId: fixture.shopId,
+      slotId: fixture.slotId,
+      items: [{ itemId: fixture.itemId, name: "Test item", quantity: 1, unitPricePaise: 1000 }],
+      totalPaise: 1000,
+      status: "Awaiting Payment",
+      paymentStatus: "PENDING",
+      reservationHeld: true,
+      cancelRequested: false,
+    }),
+    db.collection("payments").doc(legacyOrderReleaseId).set({ orderId: legacyOrderReleaseId, status: "PENDING" }),
+  ]);
+
+  // Turn on sharding while 2 legacy orders still live on reservedCount.
+  await fixture.slotRef.update({ shardCount: 2, isFull: false });
+
+  // Only 3 - 2 = 1 new sharded order may succeed; a second must be rejected as full.
+  const firstNew = await reserveOrder(db, orderInput({ ...fixture, uid: "buyer-post-mig-1" }));
+  assert.ok(Number.isSafeInteger(firstNew.data.slotShard));
+  await assert.rejects(
+    reserveOrder(db, orderInput({ ...fixture, uid: "buyer-post-mig-2" })),
+    /This pickup slot is full/,
+  );
+  assert.equal((await fixture.slotRef.get()).get("isFull"), true);
+  assert.equal((await fixture.slotRef.get()).get("reservedCount"), 2);
+  assert.equal(await sumSlotShards(fixture.slotId), 1);
+
+  // Retrying the legacy order with its idempotencyKey succeeds and does not touch shards.
+  const legacyRetry = await reserveOrder(db, {
+    uid: legacyUid,
+    shopId: fixture.shopId,
+    slotId: fixture.slotId,
+    items: [{ itemId: fixture.itemId, quantity: 1 }],
+    idempotencyKey: legacyIdempKey,
+    customerPhone: "+919999999999",
+  });
+  assert.equal(legacyRetry.id, legacyOrderConfirmId);
+  assert.equal(legacyRetry.alreadyCreated, true);
+  assert.equal(await sumSlotShards(fixture.slotId), 1);
+
+  // Confirming the legacy order keeps reservedCount=2 and shards=1.
+  const paidLegacy = await markPaid(db, {
+    orderId: legacyOrderConfirmId,
+    paymentId: "cf-legacy-confirm-1",
+    amountPaise: 1000,
+  });
+  assert.equal(paidLegacy.status, "Confirmed");
+  assert.equal((await fixture.slotRef.get()).get("reservedCount"), 2);
+  assert.equal(await sumSlotShards(fixture.slotId), 1);
+
+  // Releasing the other legacy order decrements reservedCount (NOT a shard) and clears isFull.
+  await releaseReservation(db, legacyOrderReleaseId, { reason: "Expired" });
+  assert.equal((await fixture.slotRef.get()).get("reservedCount"), 1);
+  assert.equal((await fixture.slotRef.get()).get("isFull"), false);
+  assert.equal(await sumSlotShards(fixture.slotId), 1);
+
+  // Now the freed capacity allows 1 more sharded order (total 1 legacy + 2 sharded = 3).
+  await reserveOrder(db, orderInput({ ...fixture, uid: "buyer-post-mig-3" }));
+  assert.equal(await sumSlotShards(fixture.slotId), 2);
+  assert.equal((await fixture.slotRef.get()).get("reservedCount"), 1);
+  assert.equal((await fixture.slotRef.get()).get("isFull"), true);
+});
+
+test("contention retries stop after time budget and return Busy, try again; markPaid queues durable retry", async () => {
+  // 1. Verify runTransactionWithRetry respects total time budget and throws BUSY_MESSAGE.
+  let attempts = 0;
+  const fakeDb = {
+    async runTransaction() {
+      attempts += 1;
+      const err = new Error("10 ABORTED: Transaction lock timeout.");
+      err.code = 10;
+      throw err;
+    },
+  };
+  const startedAt = Date.now();
+  await assert.rejects(
+    runTransactionWithRetry(fakeDb, async () => {}, { budgetMs: 120, baseDelayMs: 10, maxDelayMs: 30 }),
+    (err) => err.code === "aborted" && err.message === BUSY_MESSAGE,
+  );
+  assert.ok(attempts >= 2, `Expected multiple retry attempts, got ${attempts}`);
+  assert.ok(Date.now() - startedAt < 1000, "Retry loop exceeded its time budget excessively.");
+
+  // 2. Verify markPaid queues paymentRetries when exhausted and retryPendingPayments completes it.
+  const fixture = await createFixture({ stock: 1, reserved: 1 });
+  await fixture.slotRef.update({ shardCount: 1, isFull: true });
+  await fixture.slotRef.collection("shards").doc("0").set({ count: 1, limit: 1 });
+  const orderId = randomBytes(16).toString("hex");
+  const paymentId = `cf-retry-queue-${orderId.slice(0, 8)}`;
+  await Promise.all([
+    db.collection("orders").doc(orderId).set({
+      uid: "buyer-retry-queue",
+      shopId: fixture.shopId,
+      slotId: fixture.slotId,
+      slotShard: 0,
+      items: [{ itemId: fixture.itemId, name: "Test item", quantity: 1, unitPricePaise: 1000 }],
+      totalPaise: 1000,
+      status: "Awaiting Payment",
+      paymentStatus: "PENDING",
+      reservationHeld: true,
+      cancelRequested: false,
+    }),
+    db.collection("payments").doc(orderId).set({ orderId, status: "PENDING" }),
+  ]);
+
+  const busyDb = {
+    collection: (...args) => db.collection(...args),
+    async runTransaction() {
+      const err = new Error("10 ABORTED: Transaction lock timeout.");
+      err.code = 10;
+      throw err;
+    },
+  };
+  await assert.rejects(
+    markPaid(busyDb, { orderId, paymentId, amountPaise: 1000 }, { budgetMs: 60, baseDelayMs: 10, maxDelayMs: 20 }),
+    (err) => err.message === BUSY_MESSAGE,
+  );
+  const queued = await db.collection("paymentRetries").doc(hash(paymentId)).get();
+  assert.equal(queued.exists, true);
+  assert.equal(queued.get("status"), "PENDING_RETRY");
+
+  const retriedCount = await retryPendingPayments(db);
+  assert.ok(retriedCount >= 1);
+  assert.equal((await db.collection("orders").doc(orderId).get()).get("status"), "Confirmed");
+  assert.equal((await db.collection("paymentRetries").doc(hash(paymentId)).get()).get("status"), "DONE");
+  // Calling retryPendingPayments again is a no-op.
+  assert.equal(await retryPendingPayments(db), 0);
 });
