@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SmartBite — Admin</title>
+  <meta name="theme-color" content="#0F766E">
   <link rel="stylesheet" href="admin.css">
 </head>
 <body>
@@ -21,62 +22,153 @@
   </script>
 
   <!-- ══ ADMIN LOGIN ══ -->
-  <div id="adminLoginScreen">
+  <main id="adminLoginScreen">
     <div class="adminLoginCard">
-      <h1 class="adminLoginTitle">SmartBite Admin</h1>
-      <p style="color:#aaa; margin-bottom: 24px; font-size:0.95rem;">Admin sign in to view all shops and live stock</p>
+      <div class="loginBrand">
+        <h1 class="adminLoginTitle">SmartBite Admin</h1>
+        <p class="loginSub">Sign in to view today&rsquo;s numbers, shops, and live stock.</p>
+      </div>
+
       <label for="adminEmail">Email</label>
-      <input id="adminEmail" type="email" autocomplete="username">
+      <input id="adminEmail" type="email" autocomplete="username" placeholder="admin@college.edu">
+
       <label for="adminPassword">Password</label>
-      <input id="adminPassword" type="password" autocomplete="current-password">
+      <input id="adminPassword" type="password" autocomplete="current-password" placeholder="Enter your password">
+
       <button id="adminLoginBtn" type="button">Sign in</button>
-      <p class="roleSwitchNote">Shop staff? <a href="seller.html">Open the Seller page</a></p>
-      <p id="adminLoginError"></p>
+
+      <p id="adminLoginError" role="alert"></p>
+      <p class="roleSwitchNote">Shop staff? <a href="seller.html">Open Seller</a></p>
     </div>
-  </div>
+  </main>
 
-  <!-- ══ ADMIN OVERVIEW ══ -->
+  <!-- ══ ADMIN DASHBOARD (1024px–1920px, Fixed Left Sidebar) ══ -->
   <div id="adminDashboard" style="display:none;">
-    <header class="adminHeader">
-      <div class="adminHeaderLeft">
-        <div class="adminHeaderDot"></div>
-        <span class="adminHeaderTitle">SMARTBITE — ADMIN</span>
-      </div>
-      <div class="adminHeaderRight">
-        <span id="adminUserEmail" style="max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span>
-        <button id="adminLogoutBtn" type="button">Logout</button>
-      </div>
-    </header>
 
-    <main class="adminOverviewMain">
-      <section class="overviewSummary" aria-label="Canteen summary">
-        <article class="overviewStat">
-          <h3>Shops</h3>
-          <p id="summaryShops">0</p>
-        </article>
-        <article class="overviewStat">
-          <h3>Open now</h3>
-          <p id="summaryOpen">0</p>
-        </article>
-        <article class="overviewStat">
-          <h3>Low stock</h3>
-          <p id="summaryLow">0</p>
-        </article>
-        <article class="overviewStat">
-          <h3>Sold out</h3>
-          <p id="summarySoldOut">0</p>
-        </article>
-        <article class="overviewStat">
-          <h3>Active orders</h3>
-          <p id="summaryOrders">0</p>
-        </article>
+    <aside class="sidebar" aria-label="Admin navigation">
+      <div class="sidebarTop">
+        <div class="brandRow">
+          <span class="adminHeaderTitle">SmartBite</span>
+          <span class="roleBadge">Admin</span>
+        </div>
+        <p class="sidebarSub">All campus shops</p>
+      </div>
+
+      <nav class="sideNav" aria-label="Admin sections">
+        <button id="overviewTabBtn" type="button" class="sideNavBtn is-active" data-admin-tab="overview" aria-current="page">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+          <span class="sideNavLabel">Overview</span>
+        </button>
+
+        <button id="shopsTabBtn" type="button" class="sideNavBtn" data-admin-tab="shops">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l2-5h14l2 5"/><path d="M3 9h18v11H3z"/><path d="M9 20v-6h6v6"/></svg>
+          <span class="sideNavLabel">Shops</span>
+          <span id="sidebarLowBadge" class="sideBadge" hidden>0</span>
+        </button>
+      </nav>
+
+      <div class="sidebarFoot">
+        <span id="adminUserEmail" class="staffEmail"></span>
+        <button id="adminLogoutBtn" type="button">Log out</button>
+      </div>
+    </aside>
+
+    <main class="mainArea">
+      <p id="adminOverviewError" class="overviewError" role="alert" hidden></p>
+
+      <!-- TAB 1: OVERVIEW -->
+      <section id="overviewPanel" class="tabView" data-admin-panel="overview" aria-labelledby="overviewHeading">
+        <div class="pageHead">
+          <div>
+            <h1 id="overviewHeading">Overview</h1>
+            <p class="pageSub">Today&rsquo;s numbers from live app orders and walk-in bills.</p>
+          </div>
+          <span id="overviewDateLabel" class="dateTag"></span>
+        </div>
+
+        <!-- Primary Sales & Orders Row -->
+        <section class="todayMetrics" aria-label="Today's summary">
+          <article class="metricCard metricHighlight">
+            <h3>Today&rsquo;s sales</h3>
+            <p id="summaryTodaySales" class="metricValue">₹0</p>
+            <span id="summarySalesBreakdown" class="metricSub">Waiting for data…</span>
+          </article>
+
+          <article class="metricCard">
+            <h3>Today&rsquo;s orders</h3>
+            <p id="summaryTodayOrders" class="metricValue">0</p>
+            <span id="summaryOrdersBreakdown" class="metricSub">Waiting for data…</span>
+          </article>
+
+          <article class="metricCard">
+            <h3>Active orders</h3>
+            <p id="summaryOrders" class="metricValue">0</p>
+            <span class="metricSub">In progress across all shops</span>
+          </article>
+        </section>
+
+        <!-- Secondary Live Inventory & Shop Health Strip -->
+        <section class="overviewSummary" aria-label="Canteen status">
+          <article class="overviewStat">
+            <h3>Shops</h3>
+            <p id="summaryShops">0</p>
+          </article>
+          <article class="overviewStat">
+            <h3>Open now</h3>
+            <p id="summaryOpen">0</p>
+          </article>
+          <article class="overviewStat">
+            <h3>Low stock (&le; 5)</h3>
+            <p id="summaryLow">0</p>
+          </article>
+          <article class="overviewStat">
+            <h3>Out of stock</h3>
+            <p id="summarySoldOut">0</p>
+          </article>
+        </section>
+
+        <!-- Low-stock & Out-of-stock Table -->
+        <section class="sectionBlock" aria-labelledby="lowStockHeading">
+          <div class="blockHead">
+            <div>
+              <h2 id="lowStockHeading">Low-stock &amp; out-of-stock items</h2>
+              <p class="blockSub">Items with 5 or fewer left across all shops.</p>
+            </div>
+            <button type="button" class="secondaryBtn" id="goToShopsBtn">See all shops</button>
+          </div>
+
+          <div class="tableWrap">
+            <table class="dataTable">
+              <thead>
+                <tr>
+                  <th scope="col">Item</th>
+                  <th scope="col">Shop</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" class="num">Available</th>
+                  <th scope="col" class="num">Held</th>
+                  <th scope="col" class="num">Total</th>
+                </tr>
+              </thead>
+              <tbody id="lowStockTableBody">
+                <tr><td colspan="6" class="tableEmpty">Loading stock…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
       </section>
 
-      <section aria-label="All shops and live stock">
-        <div class="panelTitle"><span class="stockDot"></span> All Shops &amp; Live Stock</div>
-        <p class="sellerNote">Updates automatically as customers order, walk-in bills are saved, holds expire, or staff update stock.</p>
-        <p id="adminOverviewError" class="overviewError" hidden></p>
-        <div id="allShopsGrid" class="allShopsGrid"></div>
+      <!-- TAB 2: SHOPS (Every shop with live stock in a clear table) -->
+      <section id="shopsPanel" class="tabView" data-admin-panel="shops" hidden aria-labelledby="shopsHeading">
+        <div class="pageHead">
+          <div>
+            <h1 id="shopsHeading">Shops</h1>
+            <p class="pageSub">Every shop and its live stock. Updates automatically.</p>
+          </div>
+        </div>
+
+        <div id="allShopsGrid" class="allShopsList">
+          <p class="emptyMsg">Loading shops…</p>
+        </div>
       </section>
     </main>
   </div>

@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>SmartBite — Seller</title>
-  <link rel="stylesheet" href="admin.css">
-  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+  <meta name="theme-color" content="#0F766E">
+  <link rel="stylesheet" href="seller.css">
 </head>
 <body>
 
@@ -21,19 +21,24 @@
     }, 10000);
   </script>
 
-  <!-- ══ ADMIN LOGIN ══ -->
-  <div id="adminLoginScreen">
+  <!-- ══ SELLER LOGIN ══ -->
+  <main id="adminLoginScreen">
     <div class="adminLoginCard">
-      <h1 class="adminLoginTitle">SmartBite Seller</h1>
-      <p style="color:#aaa; margin-bottom: 24px; font-size:0.95rem;">Shop staff sign in to manage orders and stock</p>
+      <div class="loginBrand">
+        <h1 class="adminLoginTitle">SmartBite Seller</h1>
+        <p class="loginSub">Sign in to manage orders, pickups, bills, and stock.</p>
+      </div>
+
       <label for="sellerEmail">Email</label>
-      <input id="sellerEmail" type="email" autocomplete="username">
+      <input id="sellerEmail" type="email" autocomplete="username" placeholder="staff@college.edu">
+
       <label for="sellerPassword">Password</label>
-      <input id="sellerPassword" type="password" autocomplete="current-password">
+      <input id="sellerPassword" type="password" autocomplete="current-password" placeholder="Enter your password">
+
       <button id="sellerLoginBtn" type="button">Sign in</button>
-      <p class="roleSwitchNote">Are you an admin? <a href="admin.html">Open the Admin page</a></p>
-      <button id="adminGoogleBtn" hidden>
-        <svg width="20" height="20" viewBox="0 0 48 48">
+
+      <button id="adminGoogleBtn" type="button" hidden>
+        <svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true">
           <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
           <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
           <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
@@ -41,81 +46,184 @@
         </svg>
         Sign in with Google
       </button>
-      <p id="adminLoginError"></p>
-    </div>
-  </div>
 
-  <!-- ══ ADMIN DASHBOARD ══ -->
+      <p id="adminLoginError" role="alert"></p>
+      <p class="roleSwitchNote">Are you an admin? <a href="admin.html">Open Admin</a></p>
+    </div>
+  </main>
+
+  <!-- ══ SELLER DASHBOARD (1366px+ Fixed Left Sidebar) ══ -->
   <div id="adminDashboard" style="display:none;">
 
-    <header class="adminHeader">
-      <div class="adminHeaderLeft">
-        <div class="adminHeaderDot"></div>
-        <span class="adminHeaderTitle">SMARTBITE — SELLER</span>
-      </div>
-      <div class="adminHeaderRight">
-        <span id="adminUserEmail" style="max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span>
-        <span id="sellerShopName"></span>
-        <button id="adminLogoutBtn">Logout</button>
-      </div>
-    </header>
+    <aside class="sidebar" aria-label="Seller navigation">
+      <div class="sidebarTop">
+        <div class="brandRow">
+          <span class="adminHeaderTitle">SmartBite</span>
+          <span class="roleBadge">Seller</span>
+        </div>
+        <div id="sellerShopName" class="shopNameTag">Loading shop…</div>
 
-    <div class="sellerToolbar">
-      <div class="sellerStatusRow">
-        <span id="sellerOnlineDot" class="sellerOffline" aria-hidden="true"></span>
-        <p id="sellerConnectionStatus">Connecting…</p>
-      </div>
-      <button id="scanOpenBtn" type="button" class="sellerAction sellerBigBtn">Scan</button>
-      <button id="billOpenBtn" type="button" class="sellerAction sellerBigBtn sellerBillBtn">Walk-in bill</button>
-    </div>
-    <section id="scanPanel" class="sellerPanel" hidden>
-      <h2>Collect an order</h2>
-      <p id="scanCameraHint" class="sellerNote" role="status" aria-live="polite"></p>
-      <video id="scanVideo" playsinline muted hidden></video>
-      <canvas id="scanCanvas" hidden></canvas>
-      <div id="scanResult" class="scanResult" role="status" aria-live="polite" hidden>
-        <p id="scanResultTitle" class="scanResultTitle"></p>
-        <p id="scanResultDetail" class="scanResultDetail"></p>
-        <div class="scanResultActions">
-          <button id="scanNextBtn" type="button" class="sellerAction">Scan next</button>
-          <button id="scanDoneBtn" type="button" class="sellerSecondary">Done</button>
+        <div class="sellerStatusRow" id="sellerStatusRow" data-online="false" role="status" aria-live="polite">
+          <span id="sellerOnlineDot" class="sellerOffline" aria-hidden="true"></span>
+          <p id="sellerConnectionStatus">Connecting…</p>
         </div>
       </div>
-      <div id="manualPickupWrap" class="manualPickupWrap">
-        <label for="pickupCode">Or enter the 6-digit code</label>
-        <input id="pickupCode" type="text" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="off" placeholder="000000">
-        <button id="submitPickupCode" type="button" class="sellerAction sellerWideBtn">Collect order</button>
-      </div>
-      <button id="scanCloseBtn" type="button" class="sellerSecondary sellerWideBtn">Close</button>
-    </section>
-    <section id="billPanel" class="sellerPanel" hidden>
-      <h2>Walk-in bill</h2>
-      <div id="billItems" class="billItems"></div>
-      <label for="billPaymentMethod">Paid by</label>
-      <select id="billPaymentMethod">
-        <option value="Cash">Cash</option>
-        <option value="Shop UPI">UPI at counter</option>
-      </select>
-      <p id="billTotal">Total: ₹0</p>
-      <button id="submitBillBtn" type="button" class="sellerAction sellerWideBtn">Save bill</button>
-      <button id="billCloseBtn" type="button" class="sellerSecondary sellerWideBtn">Close</button>
-    </section>
 
-    <div id="panelLayout">
-      <div id="ordersPanel">
-        <div class="panelTitle"><span></span> Orders</div>
-        <div id="adminOrders"></div>
+      <nav class="sideNav" aria-label="Counter sections">
+        <button id="ordersTabBtn" type="button" class="sideNavBtn is-active" data-seller-tab="orders" aria-current="page">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/></svg>
+          <span class="sideNavLabel">Orders</span>
+          <span id="newOrdersBadge" class="sideBadge" hidden>0</span>
+        </button>
+
+        <button id="scanOpenBtn" type="button" class="sideNavBtn sellerAction" data-seller-tab="scan">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7V5a1 1 0 0 1 1-1h2"/><path d="M20 7V5a1 1 0 0 0-1-1h-2"/><path d="M4 17v2a1 1 0 0 0 1 1h2"/><path d="M20 17v2a1 1 0 0 1-1 1h-2"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          <span class="sideNavLabel">Scan</span>
+        </button>
+
+        <button id="billOpenBtn" type="button" class="sideNavBtn sellerAction" data-seller-tab="bill">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3z"/><path d="M9 8h6"/><path d="M9 12h6"/><path d="M9 16h3"/></svg>
+          <span class="sideNavLabel">Bill</span>
+        </button>
+
+        <button id="stockTabBtn" type="button" class="sideNavBtn" data-seller-tab="stock">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/></svg>
+          <span class="sideNavLabel">Stock</span>
+        </button>
+      </nav>
+
+      <div class="sidebarFoot">
+        <span id="adminUserEmail" class="staffEmail"></span>
+        <button id="adminLogoutBtn" type="button">Log out</button>
       </div>
-      <section id="stockPanel" aria-label="Live stock">
-        <div class="panelTitle"><span class="stockDot"></span> Live Stock</div>
-        <p class="sellerNote">Updates automatically after app orders, walk-in bills, released holds, and edits.</p>
-        <div id="stockList" class="stockList"></div>
+    </aside>
+
+    <main class="mainArea">
+
+      <!-- TAB 1: ORDERS (New & Ready Columns) -->
+      <section id="ordersPanel" class="tabView" data-seller-panel="orders" aria-labelledby="ordersHeading">
+        <div class="pageHead">
+          <div>
+            <h1 id="ordersHeading">Orders</h1>
+            <p id="ordersAlertBanner" class="newOrderAlert" role="status" aria-live="polite" hidden></p>
+          </div>
+          <div class="headActions">
+            <button type="button" class="secondaryBtn" data-jump-tab="scan">Scan pickup</button>
+            <button type="button" class="secondaryBtn" data-jump-tab="bill">New bill</button>
+          </div>
+        </div>
+
+        <p id="ordersError" class="inlineError" role="alert" hidden></p>
+
+        <div id="adminOrders" class="ordersColumns">
+          <div class="orderCol" aria-labelledby="newColHeading">
+            <div class="colHead">
+              <h2 id="newColHeading">New</h2>
+              <span id="ordersNewCount" class="colCount">0</span>
+            </div>
+            <div id="ordersNewList" class="colList">
+              <p class="emptyMsg">Loading orders…</p>
+            </div>
+          </div>
+
+          <div class="orderCol" aria-labelledby="readyColHeading">
+            <div class="colHead">
+              <h2 id="readyColHeading">Ready</h2>
+              <span id="ordersReadyCount" class="colCount">0</span>
+            </div>
+            <div id="ordersReadyList" class="colList">
+              <p class="emptyMsg">Loading orders…</p>
+            </div>
+          </div>
+        </div>
       </section>
-    </div>
 
+      <!-- TAB 2: SCAN (USB 2D barcode scanner keyboard input + 6-digit code) -->
+      <section id="scanPanel" class="tabView" data-seller-panel="scan" hidden aria-labelledby="scanHeading">
+        <div class="pageHead">
+          <h1 id="scanHeading">Scan pickup</h1>
+          <button id="scanCloseBtn" type="button" class="sellerSecondary">Back to orders</button>
+        </div>
+
+        <div class="scanCard" id="scanCard">
+          <p id="scanStatusNote" class="sellerNote scanHint" role="status" aria-live="polite">
+            Ready for USB scanner. This box stays focused — scan a QR code or type a 6-digit code and press Enter.
+          </p>
+
+          <div id="manualPickupWrap" class="manualPickupWrap">
+            <label for="pickupCode">QR code or 6-digit pickup code</label>
+            <div class="manualCodeRow">
+              <input id="pickupCode" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Scan QR or type 6-digit code">
+              <button id="submitPickupCode" type="button" class="sellerAction manualCollectBtn">Hand over order</button>
+            </div>
+          </div>
+
+          <div id="scanResult" class="scanResult" role="status" aria-live="assertive" hidden>
+            <p id="scanResultTitle" class="scanResultTitle"></p>
+            <p id="scanResultDetail" class="scanResultDetail"></p>
+            <div class="scanResultActions">
+              <button id="scanNextBtn" type="button" class="sellerAction">Ready for next</button>
+              <button id="scanDoneBtn" type="button" class="sellerSecondary">Done</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: BILL (Quick item taps + running total + one Bill button) -->
+      <section id="billPanel" class="tabView" data-seller-panel="bill" hidden aria-labelledby="billHeading">
+        <div class="pageHead">
+          <h1 id="billHeading">Walk-in bill</h1>
+          <button id="billCloseBtn" type="button" class="sellerSecondary">Back to orders</button>
+        </div>
+
+        <div class="billLayout">
+          <div class="billMenuArea">
+            <div id="billItems" class="billItems">
+              <p class="emptyMsg">Loading menu…</p>
+            </div>
+          </div>
+
+          <aside class="billSummary" aria-label="Bill total">
+            <div class="billSummaryHead">Current bill</div>
+            <div id="billSelectedList" class="billSelectedList">
+              <p class="billEmptyLine">Tap an item to add it to this bill.</p>
+            </div>
+            <div class="billPayField">
+              <label for="billPaymentMethod">Paid by</label>
+              <select id="billPaymentMethod">
+                <option value="Cash">Cash</option>
+                <option value="Shop UPI">UPI at counter</option>
+              </select>
+            </div>
+            <p id="billTotal">Total: ₹0</p>
+            <button id="submitBillBtn" type="button" class="sellerAction sellerWideBtn">Bill</button>
+            <button id="clearBillBtn" type="button" class="sellerSecondary sellerWideBtn" hidden>Clear bill</button>
+          </aside>
+        </div>
+      </section>
+
+      <!-- TAB 4: STOCK (Live counts with easy add/subtract) -->
+      <section id="stockPanel" class="tabView" data-seller-panel="stock" hidden aria-labelledby="stockHeading">
+        <div class="pageHead">
+          <div>
+            <h1 id="stockHeading">Stock</h1>
+            <p class="sellerNote">Updates automatically after orders, bills, and edits.</p>
+          </div>
+        </div>
+
+        <p id="stockError" class="inlineError" role="alert" hidden></p>
+
+        <div class="stockCardWrap">
+          <div id="stockList" class="stockList">
+            <p class="emptyMsg">Loading stock…</p>
+          </div>
+        </div>
+      </section>
+
+    </main>
   </div>
 
-  <div id="toast"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
   <script type="module" src="seller.js"></script>
 
 </body>

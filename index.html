@@ -2,160 +2,241 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SmartBite — Order Smart, Eat Fast.</title>
-  <meta name="theme-color" content="#FF4500">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>SmartBite — Campus Canteen</title>
+  <meta name="theme-color" content="#0F766E">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="SmartBite">
   <link rel="manifest" href="manifest.json">
-  
-  <!-- Canvas Confetti CDN -->
-  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
-  <script src="https://sdk.cashfree.com/js/v3/cashfree.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
   <div id="emulatorGate" class="emulatorGate" role="status" aria-live="polite">
-    Checking the private demo-smartbite Firebase emulators…
+    Connecting to SmartBite…
   </div>
   <script>
     window.setTimeout(() => {
       const gate = document.getElementById("emulatorGate");
-      if (gate && !gate.hidden && gate.textContent.startsWith("Checking")) {
-        gate.textContent = "SmartBite is blocked. Start the local demo-smartbite emulators and reload.";
+      if (gate && !gate.hidden && gate.textContent.startsWith("Connecting")) {
+        gate.textContent = "Can't connect to SmartBite right now. Please start the local demo-smartbite emulators and reload.";
       }
     }, 10000);
   </script>
 
-  <!-- Lava Lamp Background -->
-  <div class="lava-background">
-    <div class="blob blob-1"></div>
-    <div class="blob blob-2"></div>
-    <div class="blob blob-3"></div>
-  </div>
-
   <!-- 1. SPLASH -->
-  <div id="splashScreen">
-    <div class="splashIcon">🔥</div>
-    <h1 class="splashTitle">SMARTBITE</h1>
+  <div id="splashScreen" aria-live="polite">
+    <div class="splashMark">SmartBite</div>
+    <p class="splashSub">Campus canteen</p>
   </div>
 
-  <!-- 2. AUTH SCREEN ("THE GATE") -->
-  <div id="authScreen" style="display:none;">
-    <div class="orbiting-emojis">
-      <div class="orbit-emoji">🍔</div>
-      <div class="orbit-emoji">🍕</div>
-      <div class="orbit-emoji">☕</div>
-      <div class="orbit-emoji">🌮</div>
-    </div>
-    
+  <!-- 2. AUTH SCREEN -->
+  <main id="authScreen" style="display:none;">
     <div class="authCard">
-      <h2 class="authTitle">THE GATE</h2>
-      
-      <div class="authCardHeader">
-        <button class="authTab active" id="tabLogin" onclick="switchTab('login')">Login</button>
-        <button class="authTab" id="tabSignup" onclick="switchTab('signup')">Sign Up</button>
+      <div class="authBrand">
+        <h1 class="authTitle">SmartBite</h1>
+        <p class="authSub">Order from the canteen and pick up with a token.</p>
       </div>
 
-      <!-- Login Form -->
+      <div class="authCardHeader" role="tablist" aria-label="Account access">
+        <button class="authTab active" id="tabLogin" type="button" role="tab" aria-selected="true" onclick="switchTab('login')">Log in</button>
+        <button class="authTab" id="tabSignup" type="button" role="tab" aria-selected="false" onclick="switchTab('signup')">Sign up</button>
+      </div>
+
       <div id="loginForm">
         <div class="inputGroup">
-          <input type="email" id="loginEmail" placeholder="Email Address">
+          <label for="loginEmail">Email</label>
+          <input type="email" id="loginEmail" autocomplete="email" placeholder="you@college.edu">
         </div>
         <div class="inputGroup">
-          <input type="password" id="loginPassword" placeholder="Password">
+          <label for="loginPassword">Password</label>
+          <input type="password" id="loginPassword" autocomplete="current-password" placeholder="Enter your password">
         </div>
-        <a href="#" id="forgotPassword" class="forgotLink">Forgot Password?</a>
-        <button class="authSubmit btn" id="loginBtn">ENTER DROP</button>
+        <a href="#" id="forgotPassword" class="forgotLink">Forgot password?</a>
+        <button class="authSubmit btn" id="loginBtn" type="button">Log in</button>
       </div>
 
-      <!-- Signup Form -->
       <div id="signupForm" style="display:none;">
         <div class="inputGroup">
-          <input type="text" id="signupName" placeholder="Full Name">
+          <label for="signupName">Full name</label>
+          <input type="text" id="signupName" autocomplete="name" placeholder="Your name">
         </div>
         <div class="inputGroup">
-          <input type="email" id="signupEmail" placeholder="Email Address">
+          <label for="signupEmail">Email</label>
+          <input type="email" id="signupEmail" autocomplete="email" placeholder="you@college.edu">
         </div>
         <div class="inputGroup">
-          <input type="password" id="signupPassword" placeholder="Password (Min 6)">
+          <label for="signupPassword">Password (at least 6 characters)</label>
+          <input type="password" id="signupPassword" autocomplete="new-password" placeholder="Choose a password">
         </div>
-        <button class="authSubmit btn" id="signupBtn">JOIN DROP</button>
+        <button class="authSubmit btn" id="signupBtn" type="button">Create account</button>
       </div>
 
-      <button class="authSubmit btn" id="guestBtn" type="button">Continue as guest</button>
-      <p id="authError" class="authError" style="display:none;"></p>
+      <div class="authDivider">or</div>
+      <button class="guestBtn btn" id="guestBtn" type="button">Continue as guest</button>
+      <p id="authError" class="authError" role="alert" style="display:none;"></p>
     </div>
-  </div>
+  </main>
 
   <!-- 3. MAIN APP -->
   <div id="mainApp" style="display:none;">
 
-    <!-- Navbar -->
-    <nav class="appNav" id="appNav">
-      <div class="navLogo">SMARTBITE</div>
-      <div class="navRight">
-        <div class="navUserInfo">
-          <div id="navUserName" class="navName"></div>
-          <div id="navUserEmail" class="navEmail"></div>
-        </div>
-        <button class="navCartBtn btn" id="navCartBtn" onclick="toggleMobileCart()">
-          🛍
-          <div class="navCartBadge" id="navCartBadge">0</div>
-        </button>
-        <button onclick="logout()" class="navLogoutBtn btn">Logout</button>
-      </div>
-    </nav>
+    <!-- Top Header (brand on phone; top nav on laptop) -->
+    <header class="appNav" id="appNav">
+      <div class="navInner">
+        <div class="navLogo">SmartBite</div>
 
-    <!-- Hero Section -->
-    <section class="hero">
-      <div class="hero-left">
-        <h1 class="hero-headline">
-          <span>OWN</span>
-          <span>YOUR</span>
-          <span>CRAVINGS.</span>
-        </h1>
-        <p class="hero-sub">The ultimate campus food drop. Secure your token from your seat and just pick up when it's hot. No lines. No drama.</p>
-        <div class="hero-ctas">
-          <button class="cta-primary btn" onclick="document.getElementById('menuSection').scrollIntoView({behavior:'smooth'})">🔥 Secure The Drop</button>
-          <button class="cta-secondary btn" onclick="document.getElementById('menuSection').scrollIntoView({behavior:'smooth'})">👀 Browse Menu</button>
-        </div>
-        <div class="hero-emojis">
-          <span class="hero-emoji">🍔</span>
-          <span class="hero-emoji">🍕</span>
-          <span class="hero-emoji">🧃</span>
-          <span class="hero-emoji">☕</span>
-          <span class="hero-emoji">🌮</span>
+        <nav class="topNavTabs" aria-label="Main navigation">
+          <button type="button" class="topNavBtn is-active" data-nav-view="menu" aria-current="page">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h10"/></svg>
+            <span>Menu</span>
+          </button>
+          <button type="button" class="topNavBtn" id="navCartBtn" data-nav-view="bag">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 7h12l1 13H5L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg>
+            <span>Bag</span>
+            <span class="navCartBadge" id="navCartBadge"></span>
+          </button>
+          <button type="button" class="topNavBtn" data-nav-view="orders">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/></svg>
+            <span>My order</span>
+            <span class="navOrderDot" id="topOrderDot" hidden aria-hidden="true"></span>
+          </button>
+          <button type="button" class="topNavBtn" data-nav-view="account">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>
+            <span>Account</span>
+          </button>
+        </nav>
+
+        <div class="navRight">
+          <button type="button" onclick="logout()" class="navLogoutBtn btn">Log out</button>
         </div>
       </div>
-      <div class="hero-right">
-        <div class="phone-mockup">
-          <div class="phone-screen">
-            <div class="phone-header">
-              <span class="phone-logo">SMARTBITE</span>
-              <span class="phone-status-dot"></span>
+    </header>
+
+    <main class="appShell">
+
+      <!-- VIEW 1: MENU -->
+      <div class="viewPanel" id="viewMenu" data-view-panel="menu">
+        <section class="menu-section" id="menuSection" aria-labelledby="menuHeading">
+          <div class="menuHeader">
+            <h1 class="section-title" id="menuHeading">Menu</h1>
+            <p id="shopOrderStatus" class="shopOrderStatus" data-status="loading" role="status" aria-live="polite">Checking if open…</p>
+          </div>
+
+          <div class="orderChoices">
+            <label for="shopPicker">
+              Shop
+              <select id="shopPicker" aria-label="Choose a shop">
+                <option value="">Loading shops…</option>
+              </select>
+            </label>
+            <label for="pickupSlotPicker">
+              Pickup time
+              <select id="pickupSlotPicker" aria-label="Choose a pickup time">
+                <option value="">Loading times…</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="categoryTabs" role="tablist" aria-label="Menu categories">
+            <button class="catTab active btn" type="button" role="tab">All</button>
+            <button class="catTab btn" type="button" role="tab">Mains</button>
+            <button class="catTab btn" type="button" role="tab">Snacks</button>
+            <button class="catTab btn" type="button" role="tab">Drinks</button>
+            <button class="catTab btn" type="button" role="tab">Desserts</button>
+          </div>
+
+          <div class="menuGrid" id="menuGrid">
+            <div class="menuSkeleton" role="status" aria-label="Loading menu">
+              <div class="skeletonRow">
+                <div class="skeletonLines">
+                  <div class="skeletonBar skeletonTitle"></div>
+                  <div class="skeletonBar skeletonDesc"></div>
+                  <div class="skeletonBar skeletonPrice"></div>
+                </div>
+                <div class="skeletonThumb"></div>
+              </div>
+              <div class="skeletonRow">
+                <div class="skeletonLines">
+                  <div class="skeletonBar skeletonTitle"></div>
+                  <div class="skeletonBar skeletonDesc"></div>
+                  <div class="skeletonBar skeletonPrice"></div>
+                </div>
+                <div class="skeletonThumb"></div>
+              </div>
+              <div class="skeletonRow">
+                <div class="skeletonLines">
+                  <div class="skeletonBar skeletonTitle"></div>
+                  <div class="skeletonBar skeletonDesc"></div>
+                  <div class="skeletonBar skeletonPrice"></div>
+                </div>
+                <div class="skeletonThumb"></div>
+              </div>
+              <p class="menuLoadState">Loading menu…</p>
             </div>
-            <div class="phone-order-card">
-              <div class="poc-label" id="pmLabel">YOUR ORDER</div>
-              <div class="poc-items" id="pmItems">🍔 Drop Burger &nbsp;+&nbsp; 🍟 Neon Fries</div>
-              <div class="poc-total" id="pmTotal">₹150</div>
+          </div>
+        </section>
+      </div>
+
+      <!-- VIEW 2: BAG -->
+      <div class="viewPanel" id="viewBag" data-view-panel="bag" hidden>
+        <div class="cartOverlay" id="cartOverlay" hidden></div>
+        <aside class="cartSidebar" id="cartSidebar" aria-labelledby="bagHeading">
+          <div class="panelHead">
+            <h1 class="section-title" id="bagHeading">Your bag</h1>
+            <button type="button" class="textActionBtn" data-nav-view="menu">Add more</button>
+          </div>
+
+          <ul id="cartList" class="cartList"></ul>
+
+          <div id="emptyCartMsg" class="emptyState">
+            <p class="emptyStateTitle">Your bag is empty</p>
+            <p class="emptyStateText">Pick something from the menu to place an order.</p>
+            <button type="button" class="secondaryBtn btn" data-nav-view="menu">Go to menu</button>
+          </div>
+
+          <div class="cartFooter">
+            <div class="cartTotal">
+              <span>Total</span>
+              <span id="totalPrice">₹0</span>
             </div>
-            <div class="phone-token-wrap">
-              <div class="phone-token-label">Token Number</div>
-              <div class="phone-token-number" id="pmToken">#12</div>
+
+            <label class="customerPhoneLabel" for="customerPhone">Phone number</label>
+            <input id="customerPhone" type="tel" autocomplete="tel" inputmode="tel" placeholder="+919999999999">
+            <button id="checkoutBtn" class="checkoutBtn btn" type="button" disabled>Pay now</button>
+          </div>
+        </aside>
+      </div>
+
+      <!-- VIEW 3: MY ORDER -->
+      <div class="viewPanel" id="viewOrders" data-view-panel="orders" hidden>
+        <section class="liveOrdersSection" aria-labelledby="ordersHeading">
+          <div class="panelHead ordersHead">
+            <h1 class="section-title" id="ordersHeading">My order</h1>
+            <button type="button" class="textActionBtn" data-nav-view="menu">Menu</button>
+          </div>
+
+          <div class="activeOrderCard" id="activeOrderCard" hidden aria-label="Active order status">
+            <div class="activeOrderTop">
+              <div class="activeOrderMeta">
+                <div class="poc-label" id="pmLabel">Current order</div>
+                <div class="poc-items" id="pmItems"></div>
+              </div>
+              <div class="activeOrderTokenWrap">
+                <span class="phone-token-label">Token</span>
+                <span class="phone-token-number" id="pmToken">#--</span>
+              </div>
             </div>
             <div class="phone-steps" id="pmSteps">
-              <div class="phone-step done" id="pmStep1">
+              <div class="phone-step" id="pmStep1">
                 <div class="ps-dot"></div>
-                <div class="ps-label">Payment ✓</div>
+                <div class="ps-label">Payment</div>
               </div>
-              <div class="phone-step active" id="pmStep2">
+              <div class="phone-step" id="pmStep2">
                 <div class="ps-dot"></div>
-                <div class="ps-label">Preparing 🔥</div>
+                <div class="ps-label">Confirmed</div>
               </div>
               <div class="phone-step" id="pmStep3">
                 <div class="ps-dot"></div>
@@ -163,469 +244,126 @@
               </div>
               <div class="phone-step" id="pmStep4">
                 <div class="ps-dot"></div>
-                <div class="ps-label">Collected</div>
+                <div class="ps-label">Picked up</div>
               </div>
             </div>
-            <div class="phone-eta" id="pmEta">Est. wait: ~8 mins</div>
+            <div class="activeOrderFoot">
+              <span class="poc-total" id="pmTotal">₹0</span>
+              <span class="phone-eta" id="pmEta">Checking…</span>
+            </div>
           </div>
-        </div>
-      </div>
-    </section>
 
-    <!-- Menu Section -->
-    <section class="menu-section" id="menuSection">
-      <h2 class="section-title">THE FLAVOUR GRID</h2>
-      <div class="orderChoices">
-        <label>Shop <select id="shopPicker" aria-label="Choose a shop"></select></label>
-        <label>Pickup <select id="pickupSlotPicker" aria-label="Choose a pickup time"></select></label>
-      </div>
-      <p id="shopOrderStatus" class="shopOrderStatus">Checking shop status…</p>
-      
-      <div class="categoryTabs">
-        <button class="catTab active btn" onclick="filterCategory('all')">🔥 All Items</button>
-        <button class="catTab btn" onclick="filterCategory('main')">🍔 Burgers & Mains</button>
-        <button class="catTab btn" onclick="filterCategory('snacks')">🍟 Snacks</button>
-        <button class="catTab btn" onclick="filterCategory('drinks')">🥤 Drinks</button>
-        <button class="catTab btn" onclick="filterCategory('desserts')">🍰 Desserts</button>
+          <ul id="ordersList" class="ordersList">
+            <li class="noOrders">Loading your orders…</li>
+          </ul>
+        </section>
       </div>
 
-      <div class="menuGrid" id="menuGrid">
-        
-        <!-- Main Course -->
-        <div class="card featured" data-category="main" data-item="burger">
-          <div class="cardImgWrap"><img src="https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=800&q=80" alt="Drop Burger"></div>
-          <div class="cardBadge">🔥 Bestseller</div>
-          <div class="cardPrice">₹100</div>
-          <div class="cardBody">
-            <div>
-              <h4>Drop Burger</h4>
-              <p class="cardDesc">Double patty, melting cheese, our secret signature sauce. Built for cravings.</p>
+      <!-- VIEW 4: ACCOUNT -->
+      <div class="viewPanel" id="viewAccount" data-view-panel="account" hidden>
+        <section class="accountCard" aria-labelledby="accountHeading">
+          <h1 class="section-title" id="accountHeading">Account</h1>
+
+          <div class="accountProfile">
+            <div class="accountAvatar" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>
             </div>
-            <div class="cardFooter">
-              <span class="stockBadgeWrap" id="stock-burger"></span>
-              <button class="addBtn btn" id="addBtn-burger" onclick="addToCart('Drop Burger', 100, 'burger', event)">+ ADD</button>
+            <div class="accountDetails">
+              <div id="navUserName" class="navName"></div>
+              <div id="navUserEmail" class="navEmail"></div>
             </div>
           </div>
-        </div>
 
-        <div class="card" data-category="main" data-item="pizza">
-          <div class="cardImgWrap"><img src="https://images.unsplash.com/photo-1513104890138-7c749659a591?w=800&q=80" alt="Loaded Pizza"></div>
-          <div class="cardPrice">₹120</div>
-          <div class="cardBody">
-            <div>
-              <h4>Loaded Pizza</h4>
-              <p class="cardDesc">Wood-fired perfection dripping with heavy toppings and mozzarella.</p>
-            </div>
-            <div class="cardFooter">
-              <span class="stockBadgeWrap" id="stock-pizza"></span>
-              <button class="addBtn btn" id="addBtn-pizza" onclick="addToCart('Loaded Pizza', 120, 'pizza', event)">+ ADD</button>
-            </div>
+          <div class="accountActions">
+            <button type="button" class="secondaryBtn btn accountNavBtn" data-nav-view="orders">See my orders</button>
+            <button type="button" class="accountLogoutBtn btn" onclick="logout()">Log out</button>
           </div>
-        </div>
-
-        <div class="card" data-category="main" data-item="sandwich">
-          <div class="cardImgWrap"><img src="https://images.unsplash.com/photo-1528735602780-2552fd46c7af?w=800&q=80" alt="Grill Sandwich"></div>
-          <div class="cardPrice">₹50</div>
-          <div class="cardBody">
-            <div>
-              <h4>Grill Sandwich</h4>
-              <p class="cardDesc">Crispy golden edges, loaded to the brim with veggies and cheese.</p>
-            </div>
-            <div class="cardFooter">
-              <span class="stockBadgeWrap" id="stock-sandwich"></span>
-              <button class="addBtn btn" id="addBtn-sandwich" onclick="addToCart('Grill Sandwich', 50, 'sandwich', event)">+ ADD</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="card" data-category="main" data-item="fried-rice">
-          <div class="cardImgWrap"><img src="https://images.unsplash.com/photo-1603133872878-684f208fb84b?w=800&q=80" alt="Wok Fried Rice"></div>
-          <div class="cardPrice">₹80</div>
-          <div class="cardBody">
-            <div>
-              <h4>Wok Fried Rice</h4>
-              <p class="cardDesc">Smokey, wok-tossed goodness packed with fresh greens.</p>
-            </div>
-            <div class="cardFooter">
-              <span class="stockBadgeWrap" id="stock-fried-rice"></span>
-              <button class="addBtn btn" id="addBtn-fried-rice" onclick="addToCart('Wok Fried Rice', 80, 'fried-rice', event)">+ ADD</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="card" data-category="main" data-item="noodles">
-          <div class="cardImgWrap"><img src="https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=800&q=80" alt="Spicy Noodles"></div>
-          <div class="cardBadge">🌶 Spicy</div>
-          <div class="cardPrice">₹70</div>
-          <div class="cardBody">
-            <div>
-              <h4>Spicy Noodles</h4>
-              <p class="cardDesc">A bowl of absolute fire. Tossed with chili oil and garlic.</p>
-            </div>
-            <div class="cardFooter">
-              <span class="stockBadgeWrap" id="stock-noodles"></span>
-              <button class="addBtn btn" id="addBtn-noodles" onclick="addToCart('Spicy Noodles', 70, 'noodles', event)">+ ADD</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="card featured" data-category="main" data-item="butter-chicken">
-          <div class="cardImgWrap"><img src="https://images.unsplash.com/photo-1588166524941-3bf61a9c41db?w=800&q=80" alt="Butter Chicken"></div>
-          <div class="cardPrice">₹150</div>
-          <div class="cardBody">
-            <div>
-              <h4>Butter Chicken Bowl</h4>
-              <p class="cardDesc">Creamy, rich, and paired with butter garlic naan. A complete meal.</p>
-            </div>
-            <div class="cardFooter">
-              <span class="stockBadgeWrap" id="stock-butter-chicken"></span>
-              <button class="addBtn btn" id="addBtn-butter-chicken" onclick="addToCart('Butter Chicken Bowl', 150, 'butter-chicken', event)">+ ADD</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Snacks -->
-        <div class="card featured" data-category="snacks" data-item="french-fries">
-          <div class="cardImgWrap"><img src="https://images.unsplash.com/photo-1576777647209-e8733d7b851d?w=800&q=80" alt="Neon Fries"></div>
-          <div class="cardBadge">🍟 Crowd Fav</div>
-          <div class="cardPrice">₹50</div>
-          <div class="cardBody">
-            <div>
-              <h4>Neon Fries</h4>
-              <p class="cardDesc">Extra crispy, perfectly salted, and always served piping hot.</p>
-            </div>
-            <div class="cardFooter">
-              <span class="stockBadgeWrap" id="stock-french-fries"></span>
-              <button class="addBtn btn" id="addBtn-french-fries" onclick="addToCart('Neon Fries', 50, 'french-fries', event)">+ ADD</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="card" data-category="snacks" data-item="samosa">
-          <div class="cardImgWrap"><img src="https://images.unsplash.com/photo-1601050690597-df0568f70950?w=800&q=80" alt="Classic Samosa"></div>
-          <div class="cardPrice">₹20</div>
-          <div class="cardBody">
-            <div>
-              <h4>Classic Samosa</h4>
-              <p class="cardDesc">Spiced potato and peas wrapped in a crispy, flaky shell.</p>
-            </div>
-            <div class="cardFooter">
-              <span class="stockBadgeWrap" id="stock-samosa"></span>
-              <button class="addBtn btn" id="addBtn-samosa" onclick="addToCart('Classic Samosa', 20, 'samosa', event)">+ ADD</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="card" data-category="snacks" data-item="tacos">
-          <div class="cardImgWrap"><img src="https://images.unsplash.com/photo-1565299585323-38d6b0865b47?w=800&q=80" alt="Crispy Tacos"></div>
-          <div class="cardPrice">₹60</div>
-          <div class="cardBody">
-            <div>
-              <h4>Crispy Tacos</h4>
-              <p class="cardDesc">Stuffed with beans, salsa, and cheese. A crunchy delight.</p>
-            </div>
-            <div class="cardFooter">
-              <span class="stockBadgeWrap" id="stock-tacos"></span>
-              <button class="addBtn btn" id="addBtn-tacos" onclick="addToCart('Crispy Tacos', 60, 'tacos', event)">+ ADD</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="card" data-category="snacks" data-item="nachos">
-          <div class="cardImgWrap"><img src="https://images.unsplash.com/photo-1513456852971-30c0b8199d4d?w=800&q=80" alt="Nachos Grande"></div>
-          <div class="cardPrice">₹90</div>
-          <div class="cardBody">
-            <div>
-              <h4>Nachos Grande</h4>
-              <p class="cardDesc">Loaded with jalapenos, melted cheese, and fresh sour cream.</p>
-            </div>
-            <div class="cardFooter">
-              <span class="stockBadgeWrap" id="stock-nachos"></span>
-              <button class="addBtn btn" id="addBtn-nachos" onclick="addToCart('Nachos Grande', 90, 'nachos', event)">+ ADD</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="card" data-category="snacks" data-item="nuggets">
-          <div class="cardImgWrap"><img src="https://images.unsplash.com/photo-1562967914-608f82629710?w=800&q=80" alt="Chicken Nuggets"></div>
-          <div class="cardPrice">₹80</div>
-          <div class="cardBody">
-            <div>
-              <h4>Chicken Nuggets</h4>
-              <p class="cardDesc">Golden fried chicken bites served with a sweet chili dip.</p>
-            </div>
-            <div class="cardFooter">
-              <span class="stockBadgeWrap" id="stock-nuggets"></span>
-              <button class="addBtn btn" id="addBtn-nuggets" onclick="addToCart('Chicken Nuggets', 80, 'nuggets', event)">+ ADD</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Drinks -->
-        <div class="card" data-category="drinks" data-item="milkshake">
-          <div class="cardImgWrap"><img src="https://images.unsplash.com/photo-1572490122747-3968b75cc699?w=800&q=80" alt="Thick Shake"></div>
-          <div class="cardPrice">₹60</div>
-          <div class="cardBody">
-            <div>
-              <h4>Thick Shake</h4>
-              <p class="cardDesc">Ice cold, rich chocolate shake topped with whipped cream.</p>
-            </div>
-            <div class="cardFooter">
-              <span class="stockBadgeWrap" id="stock-milkshake"></span>
-              <button class="addBtn btn" id="addBtn-milkshake" onclick="addToCart('Thick Shake', 60, 'milkshake', event)">+ ADD</button>
-            </div>
-          </div>
-        </div>
-        
-        <div class="card" data-category="drinks" data-item="coffee">
-          <div class="cardImgWrap"><img src="https://images.unsplash.com/photo-1509042239860-f550ce710b93?w=800&q=80" alt="Black Coffee"></div>
-          <div class="cardPrice">₹30</div>
-          <div class="cardBody">
-            <div>
-              <h4>Black Coffee</h4>
-              <p class="cardDesc">A strong, freshly brewed cup to wake you right up.</p>
-            </div>
-            <div class="cardFooter">
-              <span class="stockBadgeWrap" id="stock-coffee"></span>
-              <button class="addBtn btn" id="addBtn-coffee" onclick="addToCart('Black Coffee', 30, 'coffee', event)">+ ADD</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="card" data-category="drinks" data-item="cold-coffee">
-          <div class="cardImgWrap"><img src="https://images.unsplash.com/photo-1461023058943-07cb14ea815a?w=800&q=80" alt="Cold Coffee"></div>
-          <div class="cardPrice">₹50</div>
-          <div class="cardBody">
-            <div>
-              <h4>Cold Coffee</h4>
-              <p class="cardDesc">Chilled espresso over ice with creamy milk.</p>
-            </div>
-            <div class="cardFooter">
-              <span class="stockBadgeWrap" id="stock-cold-coffee"></span>
-              <button class="addBtn btn" id="addBtn-cold-coffee" onclick="addToCart('Cold Coffee', 50, 'cold-coffee', event)">+ ADD</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="card" data-category="drinks" data-item="iced-tea">
-          <div class="cardImgWrap"><img src="https://images.unsplash.com/photo-1556679343-c7306c1976bc?w=800&q=80" alt="Lemon Iced Tea"></div>
-          <div class="cardPrice">₹40</div>
-          <div class="cardBody">
-            <div>
-              <h4>Lemon Iced Tea</h4>
-              <p class="cardDesc">Refreshing, sweet, and tangy with a squeeze of fresh lemon.</p>
-            </div>
-            <div class="cardFooter">
-              <span class="stockBadgeWrap" id="stock-iced-tea"></span>
-              <button class="addBtn btn" id="addBtn-iced-tea" onclick="addToCart('Lemon Iced Tea', 40, 'iced-tea', event)">+ ADD</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="card" data-category="drinks" data-item="lime-soda">
-          <div class="cardImgWrap"><img src="https://images.unsplash.com/photo-1622483767028-3f66f32aef97?w=800&q=80" alt="Fresh Lime Soda"></div>
-          <div class="cardPrice">₹30</div>
-          <div class="cardBody">
-            <div>
-              <h4>Fresh Lime Soda</h4>
-              <p class="cardDesc">The ultimate thirst quencher with a fizz.</p>
-            </div>
-            <div class="cardFooter">
-              <span class="stockBadgeWrap" id="stock-lime-soda"></span>
-              <button class="addBtn btn" id="addBtn-lime-soda" onclick="addToCart('Fresh Lime Soda', 30, 'lime-soda', event)">+ ADD</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- Desserts -->
-        <div class="card featured" data-category="desserts" data-item="lava-cake">
-          <div class="cardImgWrap"><img src="https://images.unsplash.com/photo-1624353365286-3f8d62daad51?w=800&q=80" alt="Choco Lava Cake"></div>
-          <div class="cardPrice">₹70</div>
-          <div class="cardBody">
-            <div>
-              <h4>Choco Lava Cake</h4>
-              <p class="cardDesc">Warm, gooey chocolate center that oozes with every bite.</p>
-            </div>
-            <div class="cardFooter">
-              <span class="stockBadgeWrap" id="stock-lava-cake"></span>
-              <button class="addBtn btn" id="addBtn-lava-cake" onclick="addToCart('Choco Lava Cake', 70, 'lava-cake', event)">+ ADD</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="card" data-category="desserts" data-item="brownie">
-          <div class="cardImgWrap"><img src="https://images.unsplash.com/photo-1606313564200-e75d5e30476c?w=800&q=80" alt="Sizzling Brownie"></div>
-          <div class="cardPrice">₹90</div>
-          <div class="cardBody">
-            <div>
-              <h4>Sizzling Brownie</h4>
-              <p class="cardDesc">Hot fudge brownie topped with a scoop of vanilla ice cream.</p>
-            </div>
-            <div class="cardFooter">
-              <span class="stockBadgeWrap" id="stock-brownie"></span>
-              <button class="addBtn btn" id="addBtn-brownie" onclick="addToCart('Sizzling Brownie', 90, 'brownie', event)">+ ADD</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="card" data-category="desserts" data-item="waffles">
-          <div class="cardImgWrap"><img src="https://images.unsplash.com/photo-1562376552-0d160a2f9fa4?w=800&q=80" alt="Classic Waffles"></div>
-          <div class="cardPrice">₹100</div>
-          <div class="cardBody">
-            <div>
-              <h4>Classic Waffles</h4>
-              <p class="cardDesc">Crispy waffles drenched in maple syrup and fresh berries.</p>
-            </div>
-            <div class="cardFooter">
-              <span class="stockBadgeWrap" id="stock-waffles"></span>
-              <button class="addBtn btn" id="addBtn-waffles" onclick="addToCart('Classic Waffles', 100, 'waffles', event)">+ ADD</button>
-            </div>
-          </div>
-        </div>
-
-      </div>
-    </section>
-
-    <!-- Live Orders Section -->
-    <section class="liveOrdersSection">
-      <h2 class="section-title">THE SIGNAL</h2>
-      <ul id="ordersList" class="ordersList"></ul>
-    </section>
-
-    <!-- Cart Drawer -->
-    <div class="cartOverlay" id="cartOverlay" onclick="toggleMobileCart()"></div>
-    <aside class="cartSidebar" id="cartSidebar">
-      <h2 class="sidebarTitle">YOUR BAG 🛍</h2>
-      
-      <ul id="cartList" class="cartList"></ul>
-      
-      <div id="emptyCartMsg" class="emptyState">
-        <div class="emptyState-icon">🎒</div>
-        <p>Your bag is looking a little empty.</p>
+        </section>
       </div>
 
-      <div class="cartFooter">
-        <div class="cartTotal">
-          <span>Total</span>
-          <span id="totalPrice">₹0</span>
-        </div>
+    </main>
 
-        <label class="customerPhoneLabel" for="customerPhone">Phone for Cashfree checkout</label>
-        <input id="customerPhone" type="tel" autocomplete="tel" placeholder="+919999999999">
-        <button id="checkoutBtn" class="checkoutBtn btn" disabled>PAY SECURELY WITH CASHFREE</button>
-      </div>
-    </aside>
+    <!-- Phone Fixed Bottom Navigation Bar -->
+    <nav class="bottomNav" id="bottomNav" aria-label="Main navigation">
+      <button type="button" class="bottomNavBtn is-active" data-nav-view="menu" aria-current="page">
+        <span class="bottomNavIcon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h10"/></svg>
+        </span>
+        <span class="bottomNavLabel">Menu</span>
+      </button>
+
+      <button type="button" class="bottomNavBtn" id="mobileCartFab" data-nav-view="bag">
+        <span class="bottomNavIcon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 7h12l1 13H5L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/></svg>
+          <span class="fabBadge" id="fabBadge"></span>
+        </span>
+        <span class="bottomNavLabel">Bag</span>
+      </button>
+
+      <button type="button" class="bottomNavBtn" data-nav-view="orders">
+        <span class="bottomNavIcon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/></svg>
+          <span class="navOrderDot bottomOrderDot" id="bottomOrderDot" hidden aria-hidden="true"></span>
+        </span>
+        <span class="bottomNavLabel">My order</span>
+      </button>
+
+      <button type="button" class="bottomNavBtn" data-nav-view="account">
+        <span class="bottomNavIcon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>
+        </span>
+        <span class="bottomNavLabel">Account</span>
+      </button>
+    </nav>
 
   </div>
 
-  <!-- Receipt Drop (Full Screen Takeover) -->
-  <div class="receipt-drop" id="receiptDrop">
+  <!-- Order Confirmation Overlay -->
+  <div class="receipt-drop" id="receiptDrop" role="dialog" aria-modal="true" aria-label="Order placed">
     <div class="receipt-card">
-      <div class="receipt-sub">You're in the queue. We've got you.</div>
+      <p class="receipt-kicker">Order placed</p>
       <div class="receipt-token" id="receiptTokenDisplay">#00</div>
-      <button class="receipt-btn btn" onclick="closeReceipt()">View Live Tracker</button>
+      <p class="receipt-sub">Show your QR code or 6-digit code at the counter when your order is ready.</p>
+      <button class="receipt-btn btn" type="button" onclick="closeReceipt()">See my order</button>
     </div>
   </div>
 
-  <button class="mobileCartFab btn" id="mobileCartFab" onclick="toggleMobileCart()">
-    🛍
-    <span class="fabBadge" id="fabBadge">0</span>
-  </button>
-
-  <div id="toast"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
 
   <script type="module" src="script.js"></script>
   <script>
-    // Tab switching in Auth Gate
     window.switchTab = function (tab) {
       document.getElementById('loginForm').style.display = tab === 'login' ? 'block' : 'none';
       document.getElementById('signupForm').style.display = tab === 'signup' ? 'block' : 'none';
-      document.getElementById('tabLogin').classList.toggle('active', tab === 'login');
-      document.getElementById('tabSignup').classList.toggle('active', tab === 'signup');
+      const loginTab = document.getElementById('tabLogin');
+      const signupTab = document.getElementById('tabSignup');
+      loginTab.classList.toggle('active', tab === 'login');
+      signupTab.classList.toggle('active', tab === 'signup');
+      loginTab.setAttribute('aria-selected', String(tab === 'login'));
+      signupTab.setAttribute('aria-selected', String(tab === 'signup'));
       const err = document.getElementById('authError');
-      err.innerText = ''; err.style.display = 'none';
+      err.innerText = '';
+      err.style.display = 'none';
     };
 
-    // Category Filter
-    window.filterCategory = function (cat) {
-      document.querySelectorAll('.catTab').forEach(btn => btn.classList.remove('active'));
-      event.target.classList.add('active');
-      document.querySelectorAll('#menuGrid .card').forEach(card => {
-        const show = cat === 'all' || card.dataset.category === cat;
-        card.style.display = show ? 'flex' : 'none';
-      });
-    };
-
-    // Cart Drawer Toggle
     window.toggleMobileCart = function () {
-      const sidebar = document.getElementById('cartSidebar');
-      const overlay = document.getElementById('cartOverlay');
-      sidebar.classList.toggle('open');
-      overlay.classList.toggle('active');
+      if (typeof window.setCustomerView === 'function') {
+        window.setCustomerView('bag');
+      }
     };
 
-    // Receipt Drop Logic
-    window.showReceipt = function(tokenStr) {
+    window.showReceipt = function (tokenStr) {
       const drop = document.getElementById('receiptDrop');
       document.getElementById('receiptTokenDisplay').innerText = "#" + tokenStr;
       drop.classList.add('active');
-      
-      // Fire confetti!
-      var duration = 3000;
-      var end = Date.now() + duration;
-
-      (function frame() {
-        confetti({
-          particleCount: 5,
-          angle: 60,
-          spread: 55,
-          origin: { x: 0 },
-          colors: ['#FF4500', '#FFBE00', '#A8FF3E']
-        });
-        confetti({
-          particleCount: 5,
-          angle: 120,
-          spread: 55,
-          origin: { x: 1 },
-          colors: ['#C850C0', '#4158D0', '#00F5FF']
-        });
-
-        if (Date.now() < end) {
-          requestAnimationFrame(frame);
-        }
-      }());
     };
 
-    window.closeReceipt = function() {
+    window.closeReceipt = function () {
       document.getElementById('receiptDrop').classList.remove('active');
-      document.getElementById('cartSidebar').classList.remove('open');
-      document.getElementById('cartOverlay').classList.remove('active');
-      // Scroll to tracker
-      document.querySelector('.liveOrdersSection').scrollIntoView({behavior: 'smooth'});
-    };
-
-    // Phone mockup 3D tilt
-    document.addEventListener('mousemove', (e) => {
-      const phone = document.querySelector('.phone-mockup');
-      if(phone && window.innerWidth > 1024) {
-        const xAxis = (window.innerWidth / 2 - e.pageX) / 40;
-        const yAxis = (window.innerHeight / 2 - e.pageY) / 40;
-        phone.style.transform = `rotateY(${xAxis}deg) rotateX(${yAxis}deg)`;
+      if (typeof window.setCustomerView === 'function') {
+        window.setCustomerView('orders');
       }
-
-      // Make background blobs interactive
-      const blobs = document.querySelectorAll('.blob');
-      const mouseX = e.clientX / window.innerWidth;
-      const mouseY = e.clientY / window.innerHeight;
-      
-      blobs.forEach((blob, index) => {
-        const speed = (index + 1) * 20;
-        const x = (mouseX - 0.5) * speed;
-        const y = (mouseY - 0.5) * speed;
-        blob.style.transform = `translate(${x}px, ${y}px)`;
-      });
-    });
-
+    };
   </script>
 </body>
 </html>

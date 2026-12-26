@@ -35,18 +35,66 @@ let ordersUnsubscribe = null;
 let itemsUnsubscribe = null;
 let shopUnsubscribe = null;
 let heartbeatTimer = null;
-let scanStream = null;
-let scanTimer = null;
 let isCollecting = false;
+let lastScanValue = "";
+let lastScanAt = 0;
+const DOUBLE_SCAN_MS = 2500;
 let isSellerOnline = false;
 let firstSnapshot = true;
 const stockDrafts = new Map();
 const billDrafts = new Map();
 
+const VALID_SELLER_TABS = new Set(["orders", "scan", "bill", "stock"]);
+let currentSellerTab = "orders";
+
 const loginScreen = document.getElementById("adminLoginScreen");
 const dashboard = document.getElementById("adminDashboard");
 const errorOutput = document.getElementById("adminLoginError");
 const orderContainer = document.getElementById("adminOrders");
+
+function focusPickupInput() {
+  if (currentSellerTab !== "scan") return;
+  const input = document.getElementById("pickupCode");
+  if (input && dashboard.style.display !== "none") {
+    requestAnimationFrame(() => input.focus({ preventScroll: true }));
+  }
+}
+
+function setSellerTab(tab, { push = true, replace = false } = {}) {
+  const next = VALID_SELLER_TABS.has(tab) ? tab : "orders";
+  const changed = next !== currentSellerTab;
+  currentSellerTab = next;
+
+  document.querySelectorAll("[data-seller-panel]").forEach((panel) => {
+    panel.hidden = panel.dataset.sellerPanel !== next;
+  });
+  document.querySelectorAll("[data-seller-tab]").forEach((button) => {
+    const isActive = button.dataset.sellerTab === next;
+    button.classList.toggle("is-active", isActive);
+    if (isActive) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
+
+  if (next === "scan") {
+    focusPickupInput();
+  }
+
+  if (push || replace) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("view", next);
+    if (replace) {
+      window.history.replaceState({ tab: next }, "", url);
+    } else if (changed || window.history.state?.tab !== next) {
+      window.history.pushState({ tab: next }, "", url);
+    }
+  }
+  if (changed) window.scrollTo({ top: 0, behavior: "auto" });
+}
+
+function resolveInitialSellerTab() {
+  const requested = new URLSearchParams(window.location.search).get("view");
+  return requested && VALID_SELLER_TABS.has(requested) ? requested : "orders";
+}
 
 function showToast(message) {
   const toast = document.getElementById("toast");
@@ -95,6 +143,8 @@ function setConnectionStatus(online, message) {
   isSellerOnline = online;
   document.getElementById("sellerConnectionStatus").textContent = message;
   document.getElementById("sellerOnlineDot").classList.toggle("sellerOffline", !online);
+  const statusRow = document.getElementById("sellerStatusRow");
+  if (statusRow) statusRow.dataset.online = String(Boolean(online));
   document.querySelectorAll(".sellerAction, .stockSaveBtn").forEach((button) => {
     if (button.classList.contains("stockSaveBtn")) {
       button.disabled = !online || button.dataset.hasDraft !== "true";
@@ -102,6 +152,7 @@ function setConnectionStatus(online, message) {
       button.disabled = !online;
     }
   });
+  updateBillTotal();
 }
 
 async function updatePresence(online) {
@@ -130,6 +181,7 @@ function startSellerSession(user, claims) {
   }, (error) => console.error("Shop details failed.", error));
   startOrdersListener();
   startItemsListener();
+  setSellerTab(resolveInitialSellerTab(), { push: false, replace: true });
   updatePresence(true);
   heartbeatTimer = setInterval(() => updatePresence(true), 20_000);
 }
@@ -148,7 +200,13 @@ function stopSellerSession() {
   stockDrafts.clear();
   billDrafts.clear();
   firstSnapshot = true;
-  stopCamera();
+  currentSellerTab = "orders";
+  const badge = document.getElementById("newOrdersBadge");
+  if (badge) { badge.textContent = "0"; badge.hidden = true; }
+  const alertBanner = document.getElementById("ordersAlertBanner");
+  if (alertBanner) alertBanner.hidden = true;
+  lastScanValue = "";
+  lastScanAt = 0;
 }
 
 async function notifyNewOrder(order) {
@@ -169,93 +227,140 @@ async function notifyNewOrder(order) {
   } catch (error) {
     console.warn("Order alert could not play.", error);
   }
+  const alertBanner = document.getElementById("ordersAlertBanner");
+  if (alertBanner) {
+    alertBanner.textContent = `New order from ${order.name || "customer"}.`;
+    alertBanner.hidden = false;
+    clearTimeout(alertBanner._timer);
+    alertBanner._timer = setTimeout(() => { alertBanner.hidden = true; }, 8000);
+  }
   showToast(`New order from ${order.name || "customer"}.`);
 }
 
 function startOrdersListener() {
   if (ordersUnsubscribe) ordersUnsubscribe();
+  const ordersError = document.getElementById("ordersError");
+  if (ordersError) ordersError.hidden = true;
   const ownShopOrders = query(collection(db, "orders"), where("shopId", "==", shopId));
   ordersUnsubscribe = onSnapshot(ownShopOrders, (snapshot) => {
+    if (ordersError) ordersError.hidden = true;
     const orders = snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }));
     snapshot.docChanges().forEach((change) => {
-      if (!firstSnapshot && change.type === "added" && change.doc.data().status === "Awaiting Payment") {
-        notifyNewOrder(change.doc.data());
+      const data = change.doc.data();
+      if (!firstSnapshot && change.type === "added" && ["Awaiting Payment", "Confirmed"].includes(data.status)) {
+        notifyNewOrder(data);
       }
     });
     firstSnapshot = false;
     renderOrders(orders);
   }, (error) => {
     console.error("Seller order query failed.", error);
-    orderContainer.textContent = "Couldn't load orders. Check your connection and reload the page.";
+    if (ordersError) {
+      ordersError.textContent = "Couldn't load orders. Check your connection and reload the page.";
+      ordersError.hidden = false;
+    }
   });
 }
 
+function buildOrderCard(order) {
+  const card = document.createElement("article");
+  card.className = `orderCard ${order.status === "Confirmed" ? "is-confirmed" : order.status === "Ready" ? "is-ready" : ""}`;
+  const info = document.createElement("div");
+  info.className = "orderInfo";
+  const heading = document.createElement("div");
+  heading.className = "orderTokenRow";
+  const number = document.createElement("b");
+  number.textContent = `#${order.shortToken || order.id.slice(0, 6)}`;
+  const name = document.createElement("span");
+  name.className = "orderName";
+  name.textContent = order.name || "Customer";
+  heading.append(number, name);
+  const items = document.createElement("div");
+  items.className = "orderItems";
+  items.textContent = (order.items || []).map((item) => `${item.quantity}× ${item.name}`).join(", ");
+  const meta = document.createElement("div");
+  meta.className = "orderMetaRow";
+  const total = document.createElement("strong");
+  total.textContent = `₹${(order.totalPaise / 100).toFixed(2)}`;
+  const status = document.createElement("span");
+  status.className = `orderStatusTag status${order.status.replace(/\s+/g, "")}`;
+  status.textContent = order.status === "Awaiting Payment" ? "Waiting for payment" : order.status;
+  meta.append(total, status);
+  info.append(heading, items, meta);
+  card.append(info);
+
+  if (order.status === "Confirmed" && order.paymentStatus === "SUCCESS") {
+    const ready = document.createElement("button");
+    ready.type = "button";
+    ready.className = "btnReady sellerReadyBtn";
+    ready.textContent = "Mark Ready";
+    ready.disabled = !isSellerOnline;
+    ready.addEventListener("click", async () => {
+      ready.disabled = true;
+      ready.textContent = "Updating…";
+      try {
+        await markOrderReady({ orderId: order.id });
+        showToast(`Order #${order.shortToken || order.id.slice(0, 6)} is ready for pickup.`);
+      } catch (error) {
+        console.error("Could not mark order ready.", error);
+        showToast(friendlyActionError(error, "Couldn't mark this order ready. Try again."));
+        ready.disabled = false;
+        ready.textContent = "Mark Ready";
+      }
+    });
+    card.append(ready);
+  } else if (order.status === "Ready") {
+    const hint = document.createElement("span");
+    hint.className = "readyHint";
+    hint.textContent = "Ready · scan to hand over";
+    card.append(hint);
+  }
+  return card;
+}
+
 function renderOrders(orders) {
-  orderContainer.replaceChildren();
+  const newList = document.getElementById("ordersNewList");
+  const readyList = document.getElementById("ordersReadyList");
   const active = orders
     .filter((order) => !["Collected", "Cancelled", "Rejected"].includes(order.status))
     .sort((a, b) => (a.createdAt?.toMillis?.() || 0) - (b.createdAt?.toMillis?.() || 0));
-  if (!active.length) {
-    orderContainer.innerHTML = '<p class="emptyMsg">No orders waiting right now.</p>';
-    return;
+
+  const newOrders = active.filter((order) => order.status !== "Ready");
+  const readyOrders = active.filter((order) => order.status === "Ready");
+
+  const newCountEl = document.getElementById("ordersNewCount");
+  const readyCountEl = document.getElementById("ordersReadyCount");
+  const badge = document.getElementById("newOrdersBadge");
+  if (newCountEl) newCountEl.textContent = String(newOrders.length);
+  if (readyCountEl) readyCountEl.textContent = String(readyOrders.length);
+  if (badge) {
+    badge.textContent = String(newOrders.length);
+    badge.hidden = newOrders.length === 0;
   }
-  active.forEach((order) => {
-    const card = document.createElement("article");
-    card.className = "orderCard";
-    const info = document.createElement("div");
-    info.className = "orderInfo";
-    const heading = document.createElement("div");
-    heading.className = "orderTokenRow";
-    const number = document.createElement("b");
-    number.textContent = `#${order.shortToken || order.id.slice(0, 6)}`;
-    const name = document.createElement("span");
-    name.className = "orderName";
-    name.textContent = order.name || "Customer";
-    heading.append(number, name);
-    const items = document.createElement("div");
-    items.className = "orderItems";
-    items.textContent = (order.items || []).map((item) => `${item.quantity}× ${item.name}`).join(", ");
-    const meta = document.createElement("div");
-    meta.className = "orderMetaRow";
-    const total = document.createElement("strong");
-    total.textContent = `₹${(order.totalPaise / 100).toFixed(2)}`;
-    const status = document.createElement("span");
-    status.className = `status${order.status.replace(/\s+/g, "")}`;
-    status.textContent = order.status === "Awaiting Payment" ? "Waiting for payment" : order.status;
-    meta.append(total, status);
-    info.append(heading, items, meta);
-    card.append(info);
-    if (order.status === "Confirmed" && order.paymentStatus === "SUCCESS") {
-      const ready = document.createElement("button");
-      ready.type = "button";
-      ready.className = "btnReady sellerReadyBtn";
-      ready.textContent = "Mark Ready";
-      ready.addEventListener("click", async () => {
-        ready.disabled = true;
-        try {
-          await markOrderReady({ orderId: order.id });
-          showToast(`Order #${order.shortToken || order.id.slice(0, 6)} is Ready for pickup.`);
-        } catch (error) {
-          console.error("Could not mark order ready.", error);
-          showToast(friendlyActionError(error, "Couldn't mark this order Ready. Try again."));
-          ready.disabled = false;
-        }
-      });
-      card.append(ready);
-    } else if (order.status === "Ready") {
-      const ready = document.createElement("span");
-      ready.className = "statusReady";
-      ready.textContent = "Ready · tap Scan to collect";
-      card.append(ready);
-    }
-    orderContainer.append(card);
-  });
+
+  newList.replaceChildren();
+  readyList.replaceChildren();
+
+  if (!newOrders.length) {
+    newList.innerHTML = '<p class="emptyMsg">No new orders waiting right now.</p>';
+  } else {
+    newOrders.forEach((order) => newList.append(buildOrderCard(order)));
+  }
+
+  if (!readyOrders.length) {
+    readyList.innerHTML = '<p class="emptyMsg">No orders ready for pickup yet.</p>';
+  } else {
+    readyOrders.forEach((order) => readyList.append(buildOrderCard(order)));
+  }
 }
 
 function startItemsListener() {
   if (itemsUnsubscribe) itemsUnsubscribe();
+  const stockError = document.getElementById("stockError");
+  if (stockError) stockError.hidden = true;
   const shopMenu = query(collection(db, "items"), where("shopId", "==", shopId));
   itemsUnsubscribe = onSnapshot(shopMenu, (snapshot) => {
+    if (stockError) stockError.hidden = true;
     shopItems = snapshot.docs
       .map((entry) => ({ id: entry.id, ...entry.data() }))
       .filter((item) => item.active !== false)
@@ -264,8 +369,11 @@ function startItemsListener() {
     renderBillItems();
   }, (error) => {
     console.error("Shop menu failed.", error);
-    document.getElementById("stockList").textContent = "Couldn't load stock. Check your connection and reload.";
-    document.getElementById("billItems").textContent = "Couldn't load your menu. Check your connection and reload.";
+    if (stockError) {
+      stockError.textContent = "Couldn't load stock. Check your connection and reload.";
+      stockError.hidden = false;
+    }
+    document.getElementById("billItems").innerHTML = '<p class="emptyMsg">Couldn\'t load your menu. Check your connection and reload.</p>';
   });
 }
 
@@ -283,13 +391,16 @@ function renderStockList() {
     const card = document.createElement("article");
     card.className = "stockCard";
 
+    const infoCol = document.createElement("div");
+    infoCol.className = "stockInfoCol";
+
     const top = document.createElement("div");
     top.className = "stockTop";
     const name = document.createElement("strong");
     name.textContent = item.name;
     const badge = document.createElement("span");
-    badge.className = `inventoryStatus ${available === 0 ? "red" : available <= 3 ? "amber" : "green"}`;
-    badge.textContent = available === 0 ? "Sold out" : `${available} ready to sell`;
+    badge.className = `inventoryStatus ${available === 0 ? "red" : available <= 5 ? "amber" : "green"}`;
+    badge.textContent = available === 0 ? "Out of stock" : available <= 5 ? `Only ${available} left` : `${available} available`;
     top.append(name, badge);
 
     const meta = document.createElement("p");
@@ -297,6 +408,7 @@ function renderStockList() {
     meta.textContent = reserved > 0
       ? `Total: ${stock} · Held in checkout: ${reserved}`
       : `Total in stock: ${stock}`;
+    infoCol.append(top, meta);
 
     const controls = document.createElement("div");
     controls.className = "stockControls";
@@ -417,7 +529,7 @@ function renderStockList() {
     });
 
     controls.append(minus, input, plus, save);
-    card.append(top, meta, controls, draftNote);
+    card.append(infoCol, controls, draftNote);
     list.append(card);
   });
 }
@@ -425,6 +537,11 @@ function renderStockList() {
 function renderBillItems() {
   const list = document.getElementById("billItems");
   list.replaceChildren();
+  if (!shopItems.length) {
+    list.innerHTML = '<p class="emptyMsg">No items listed for this shop.</p>';
+    updateBillTotal();
+    return;
+  }
   shopItems.forEach((item) => {
     const available = Math.max(0, (item.stock || 0) - (item.reserved || 0));
     const savedQty = billDrafts.get(item.id) || 0;
@@ -432,36 +549,102 @@ function renderBillItems() {
     if (clampedQty > 0) billDrafts.set(item.id, clampedQty);
     else billDrafts.delete(item.id);
 
-    const row = document.createElement("label");
-    row.className = "billItem";
+    const tile = document.createElement("div");
+    tile.className = `billTile ${clampedQty > 0 ? "has-qty" : ""} ${available === 0 ? "is-out" : ""}`;
+
+    const tapArea = document.createElement("button");
+    tapArea.type = "button";
+    tapArea.className = "billTileTap";
+    tapArea.disabled = available === 0;
+    tapArea.setAttribute("aria-label", available ? `Add one ${item.name}` : `${item.name} is out of stock`);
     const name = document.createElement("span");
-    name.textContent = `${item.name} · ₹${(item.pricePaise / 100).toFixed(2)} · ${available} left`;
-    const input = document.createElement("input");
-    input.type = "number";
-    input.min = "0";
-    input.max = String(available);
-    input.value = String(clampedQty);
-    input.disabled = available === 0;
-    input.dataset.itemId = item.id;
-    input.setAttribute("aria-label", `${item.name} bill quantity`);
-    input.addEventListener("input", () => {
-      const qty = Math.max(0, Math.min(available, Math.floor(Number(input.value) || 0)));
-      if (qty > 0) billDrafts.set(item.id, qty);
-      else billDrafts.delete(item.id);
-      updateBillTotal();
+    name.className = "billTileName";
+    name.textContent = item.name;
+    const price = document.createElement("span");
+    price.className = "billTilePrice";
+    price.textContent = `₹${(item.pricePaise / 100).toFixed(item.pricePaise % 100 ? 2 : 0)}`;
+    const stockNote = document.createElement("span");
+    stockNote.className = "billTileStock";
+    stockNote.textContent = available === 0 ? "Out of stock" : available <= 5 ? `Only ${available} left` : `${available} available`;
+    tapArea.append(name, price, stockNote);
+    tapArea.addEventListener("click", () => {
+      const current = billDrafts.get(item.id) || 0;
+      if (current < available) {
+        billDrafts.set(item.id, current + 1);
+        renderBillItems();
+      } else {
+        showToast("Not enough left to add another.");
+      }
     });
-    row.append(name, input);
-    list.append(row);
+
+    const controls = document.createElement("div");
+    controls.className = "billTileControls";
+    const minus = document.createElement("button");
+    minus.type = "button";
+    minus.className = "billStepBtn";
+    minus.textContent = "−";
+    minus.disabled = clampedQty <= 0;
+    minus.setAttribute("aria-label", `Remove one ${item.name}`);
+    minus.addEventListener("click", () => {
+      const next = Math.max(0, (billDrafts.get(item.id) || 0) - 1);
+      if (next > 0) billDrafts.set(item.id, next);
+      else billDrafts.delete(item.id);
+      renderBillItems();
+    });
+    const qty = document.createElement("span");
+    qty.className = "billQtyReadout";
+    qty.textContent = String(clampedQty);
+    const plus = document.createElement("button");
+    plus.type = "button";
+    plus.className = "billStepBtn";
+    plus.textContent = "+";
+    plus.disabled = available === 0 || clampedQty >= available;
+    plus.setAttribute("aria-label", `Add one more ${item.name}`);
+    plus.addEventListener("click", () => {
+      const next = Math.min(available, (billDrafts.get(item.id) || 0) + 1);
+      if (next > 0) billDrafts.set(item.id, next);
+      renderBillItems();
+    });
+    controls.append(minus, qty, plus);
+    tile.append(tapArea, controls);
+    list.append(tile);
   });
   updateBillTotal();
 }
 
 function updateBillTotal() {
-  const totalPaise = shopItems.reduce(
+  const selected = shopItems.filter((item) => (billDrafts.get(item.id) || 0) > 0);
+  const totalPaise = selected.reduce(
     (total, item) => total + item.pricePaise * (billDrafts.get(item.id) || 0),
     0,
   );
   document.getElementById("billTotal").textContent = `Total: ₹${(totalPaise / 100).toFixed(2)}`;
+  const selectedList = document.getElementById("billSelectedList");
+  if (selectedList) {
+    selectedList.replaceChildren();
+    if (!selected.length) {
+      selectedList.innerHTML = '<p class="billEmptyLine">Tap an item to add it to this bill.</p>';
+    } else {
+      selected.forEach((item) => {
+        const qty = billDrafts.get(item.id) || 0;
+        const row = document.createElement("div");
+        row.className = "billSelectedRow";
+        const left = document.createElement("span");
+        left.textContent = `${qty}× ${item.name}`;
+        const right = document.createElement("strong");
+        right.textContent = `₹${((item.pricePaise * qty) / 100).toFixed(2)}`;
+        row.append(left, right);
+        selectedList.append(row);
+      });
+    }
+  }
+  const billBtn = document.getElementById("submitBillBtn");
+  if (billBtn) {
+    billBtn.textContent = totalPaise > 0 ? `Bill ₹${(totalPaise / 100).toFixed(2)}` : "Bill";
+    billBtn.disabled = !isSellerOnline || !selected.length;
+  }
+  const clearBtn = document.getElementById("clearBillBtn");
+  if (clearBtn) clearBtn.hidden = !selected.length;
 }
 
 async function submitBill() {
@@ -483,14 +666,8 @@ async function submitBill() {
     console.error("Walk-in bill failed.", error);
     showToast(friendlyActionError(error, "Couldn't save this bill. Check stock and try again."));
   } finally {
-    button.disabled = !isSellerOnline;
+    updateBillTotal();
   }
-}
-
-function setScanHint(message) {
-  const hint = document.getElementById("scanCameraHint");
-  hint.textContent = message;
-  hint.hidden = !message;
 }
 
 function clearScanResult() {
@@ -510,154 +687,68 @@ function showScanResult(ok, title, detail) {
   document.getElementById("scanResultDetail").textContent = detail;
 }
 
-async function submitPickup({ pickupQrToken, pickupCode }) {
-  if (isCollecting) return;
-  if (!pickupQrToken && !pickupCode) {
-    showScanResult(false, "Enter a code", "Scan the QR code or enter the 6 digits under it.");
+function parseScannerValue(raw) {
+  const cleaned = String(raw ?? "").replace(/[\r\n]+/g, "").trim();
+  if (!cleaned) return null;
+  if (/^\d{6}$/.test(cleaned)) return { key: cleaned, payload: { pickupCode: cleaned } };
+  return { key: cleaned, payload: { pickupQrToken: cleaned } };
+}
+
+async function submitScannerInput(rawValue) {
+  const input = document.getElementById("pickupCode");
+  const parsed = parseScannerValue(rawValue);
+  if (!parsed) {
+    showScanResult(false, "Nothing scanned", "Scan a QR code or type a 6-digit pickup code, then press Enter.");
+    if (input) input.value = "";
+    focusPickupInput();
     return;
   }
-  if (!pickupQrToken && !/^\d{6}$/.test(pickupCode)) {
-    showScanResult(false, "Check the code", "Enter all 6 digits shown under the customer's QR code.");
-    document.getElementById("pickupCode").focus();
+
+  const now = Date.now();
+  if (isCollecting || (parsed.key === lastScanValue && now - lastScanAt < DOUBLE_SCAN_MS)) {
+    if (input) input.value = "";
+    focusPickupInput();
     return;
   }
+
+  if (!isSellerOnline) {
+    showScanResult(false, "Shop is offline", "Reconnect to the internet and try scanning again.");
+    if (input) input.value = "";
+    focusPickupInput();
+    return;
+  }
+
   isCollecting = true;
+  lastScanValue = parsed.key;
+  lastScanAt = now;
   const button = document.getElementById("submitPickupCode");
   button.disabled = true;
   button.textContent = "Checking…";
+  if (input) input.value = "";
+
   try {
-    const response = await collectOrder(
-      pickupQrToken ? { pickupQrToken } : { pickupCode },
-    );
+    const response = await collectOrder(parsed.payload);
     const data = response.data || {};
     const label = data.shortToken ? `Order #${data.shortToken}` : "Order";
     const itemsText = Array.isArray(data.items) && data.items.length
       ? data.items.map((item) => `${item.quantity}× ${item.name}`).join(", ")
       : "";
     const detailParts = [data.name || "Customer", itemsText].filter(Boolean);
-    document.getElementById("pickupCode").value = "";
-    stopCamera();
-    setScanHint("");
-    showScanResult(true, `${label} collected`, detailParts.join(" · ") || "Hand the order to the customer.");
+    showScanResult(true, `${label} handed over`, detailParts.join(" · ") || "Hand the order to the customer.");
     showToast(`${label} collected.`);
   } catch (error) {
     console.error("Pickup rejected.", error);
-    stopCamera();
     showScanResult(
       false,
-      "Order not collected",
-      friendlyActionError(error, "Couldn't check this code. Try again or ask the customer to refresh."),
+      "Order not found or not ready",
+      friendlyActionError(error, "Couldn't verify this code. Check the code or ask the customer to refresh."),
     );
   } finally {
     isCollecting = false;
     button.disabled = !isSellerOnline;
-    button.textContent = "Collect order";
-  }
-}
-
-async function createQrDetector() {
-  if ("BarcodeDetector" in window) {
-    try {
-      const supported = typeof window.BarcodeDetector.getSupportedFormats === "function"
-        ? await window.BarcodeDetector.getSupportedFormats()
-        : ["qr_code"];
-      if (supported.includes("qr_code")) {
-        const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
-        return async (video) => {
-          const codes = await detector.detect(video);
-          return codes[0]?.rawValue || "";
-        };
-      }
-    } catch (error) {
-      console.warn("Falling back to jsQR scanner.", error);
-    }
-  }
-  if (typeof window.jsQR === "function") {
-    const canvas = document.getElementById("scanCanvas");
-    const context = canvas.getContext("2d", { willReadFrequently: true });
-    return async (video) => {
-      const width = video.videoWidth;
-      const height = video.videoHeight;
-      if (!width || !height || !context) return "";
-      const scale = Math.min(1, 640 / width);
-      canvas.width = Math.max(1, Math.floor(width * scale));
-      canvas.height = Math.max(1, Math.floor(height * scale));
-      context.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const frame = context.getImageData(0, 0, canvas.width, canvas.height);
-      const result = window.jsQR(frame.data, frame.width, frame.height, { inversionAttempts: "dontInvert" });
-      return result?.data || "";
-    };
-  }
-  return null;
-}
-
-async function startCamera() {
-  stopCamera();
-  clearScanResult();
-  if (!navigator.mediaDevices?.getUserMedia) {
-    setScanHint("Camera isn't available here. Enter the 6-digit code below instead.");
-    document.getElementById("pickupCode").focus();
-    return;
-  }
-  const detectQr = await createQrDetector();
-  if (!detectQr) {
-    setScanHint("Camera scanning isn't ready. Enter the 6-digit code below instead.");
-    document.getElementById("pickupCode").focus();
-    return;
-  }
-  setScanHint("Starting camera…");
-  try {
-    scanStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: "environment" } },
-    });
-    const video = document.getElementById("scanVideo");
-    video.srcObject = scanStream;
-    video.hidden = false;
-    await video.play();
-    setScanHint("Point the camera at the customer's QR code.");
-    const scanFrame = async () => {
-      if (!scanStream || isCollecting) return;
-      if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
-        try {
-          const rawValue = await detectQr(video);
-          if (rawValue) {
-            stopCamera();
-            await submitPickup({ pickupQrToken: rawValue });
-            return;
-          }
-        } catch (error) {
-          console.error("Camera frame scan failed.", error);
-          stopCamera();
-          setScanHint("Couldn't read the camera. Enter the 6-digit code below instead.");
-          return;
-        }
-      }
-      scanTimer = window.setTimeout(scanFrame, 250);
-    };
-    scanFrame();
-  } catch (error) {
-    console.error("Camera permission or startup failed.", error);
-    stopCamera();
-    if (error?.name === "NotAllowedError") {
-      setScanHint("Camera is blocked. Allow camera access in browser settings, or enter the 6-digit code below.");
-    } else if (error?.name === "NotFoundError") {
-      setScanHint("No camera found. Enter the 6-digit code below instead.");
-    } else {
-      setScanHint("Camera couldn't start. Try again or enter the 6-digit code below.");
-    }
-  }
-}
-
-function stopCamera() {
-  if (scanTimer) clearTimeout(scanTimer);
-  scanTimer = null;
-  if (scanStream) scanStream.getTracks().forEach((track) => track.stop());
-  scanStream = null;
-  const video = document.getElementById("scanVideo");
-  if (video) {
-    video.pause();
-    video.srcObject = null;
-    video.hidden = true;
+    button.textContent = "Hand over order";
+    if (input) input.value = "";
+    focusPickupInput();
   }
 }
 
@@ -681,44 +772,72 @@ document.getElementById("adminLogoutBtn").addEventListener("click", async () => 
   stopSellerSession();
   await signOut(auth);
 });
+document.getElementById("ordersTabBtn").addEventListener("click", () => {
+  setSellerTab("orders", { push: true });
+});
 document.getElementById("scanOpenBtn").addEventListener("click", () => {
-  document.getElementById("scanPanel").hidden = false;
-  document.getElementById("billPanel").hidden = true;
-  startCamera();
+  setSellerTab("scan", { push: true });
 });
 document.getElementById("billOpenBtn").addEventListener("click", () => {
-  document.getElementById("billPanel").hidden = false;
-  document.getElementById("scanPanel").hidden = true;
-  stopCamera();
+  setSellerTab("bill", { push: true });
+});
+document.getElementById("stockTabBtn").addEventListener("click", () => {
+  setSellerTab("stock", { push: true });
+});
+document.querySelectorAll("[data-jump-tab]").forEach((button) => {
+  button.addEventListener("click", () => {
+    setSellerTab(button.dataset.jumpTab, { push: true });
+  });
 });
 document.getElementById("scanNextBtn").addEventListener("click", () => {
-  startCamera();
+  clearScanResult();
+  lastScanValue = "";
+  lastScanAt = 0;
+  focusPickupInput();
 });
 document.getElementById("scanDoneBtn").addEventListener("click", () => {
-  document.getElementById("scanPanel").hidden = true;
   clearScanResult();
-  setScanHint("");
-  stopCamera();
+  setSellerTab("orders", { push: true });
 });
 document.getElementById("scanCloseBtn").addEventListener("click", () => {
-  document.getElementById("scanPanel").hidden = true;
   clearScanResult();
-  setScanHint("");
-  stopCamera();
+  setSellerTab("orders", { push: true });
 });
 document.getElementById("billCloseBtn").addEventListener("click", () => {
-  document.getElementById("billPanel").hidden = true;
+  setSellerTab("orders", { push: true });
 });
-document.getElementById("pickupCode").addEventListener("input", (event) => {
-  event.currentTarget.value = event.currentTarget.value.replace(/\D/g, "").slice(0, 6);
+document.getElementById("clearBillBtn")?.addEventListener("click", () => {
+  billDrafts.clear();
+  renderBillItems();
+});
+window.addEventListener("popstate", (event) => {
+  const fromState = event.state?.tab;
+  const fromUrl = new URLSearchParams(window.location.search).get("view");
+  const next = VALID_SELLER_TABS.has(fromState) ? fromState : (VALID_SELLER_TABS.has(fromUrl) ? fromUrl : "orders");
+  setSellerTab(next, { push: false });
 });
 document.getElementById("submitPickupCode").addEventListener("click", () => {
-  submitPickup({ pickupCode: document.getElementById("pickupCode").value.trim() });
+  submitScannerInput(document.getElementById("pickupCode").value);
 });
 document.getElementById("pickupCode").addEventListener("keydown", (event) => {
   if (event.key === "Enter") {
-    submitPickup({ pickupCode: event.currentTarget.value.trim() });
+    event.preventDefault();
+    submitScannerInput(event.currentTarget.value);
   }
+});
+document.getElementById("scanCard")?.addEventListener("click", (event) => {
+  if (event.target.closest("button, a, select, input")) return;
+  focusPickupInput();
+});
+document.getElementById("pickupCode").addEventListener("blur", () => {
+  if (currentSellerTab !== "scan") return;
+  window.setTimeout(() => {
+    const active = document.activeElement;
+    if (currentSellerTab === "scan" && document.visibilityState === "visible"
+      && (!active || active === document.body)) {
+      focusPickupInput();
+    }
+  }, 120);
 });
 document.getElementById("submitBillBtn").addEventListener("click", submitBill);
 
@@ -727,13 +846,18 @@ window.addEventListener("offline", () => {
   document.getElementById("sellerOnlineDot").classList.add("sellerOffline");
 });
 window.addEventListener("online", () => updatePresence(true));
+window.addEventListener("focus", () => {
+  if (currentSellerTab === "scan") focusPickupInput();
+});
 window.addEventListener("beforeunload", () => {
   if (auth.currentUser && navigator.onLine) setSellerPresence({ online: false });
-  stopCamera();
 });
 document.addEventListener("visibilitychange", () => {
   if (!auth.currentUser) return;
   updatePresence(document.visibilityState === "visible" && navigator.onLine);
+  if (document.visibilityState === "visible" && currentSellerTab === "scan") {
+    focusPickupInput();
+  }
 });
 
 onAuthStateChanged(auth, async (user) => {

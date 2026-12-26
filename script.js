@@ -34,17 +34,102 @@ const verifyCashfreePayment = httpsCallable(functions, "verifyCashfreePayment");
 const resumeOrderPayment = httpsCallable(functions, "resumeOrderPayment");
 const cancelCustomerOrder = httpsCallable(functions, "cancelCustomerOrder");
 const imageByItem = {
-  "Sample Drop Burger": "https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=800&q=80",
-  "Sample Fries": "https://images.unsplash.com/photo-1573080496219-bb080dd4f877?w=800&q=80",
-  "Sample Grill Sandwich": "https://images.unsplash.com/photo-1528735602780-2552fd46c7af?w=800&q=80",
-  "Sample Tea": "https://images.unsplash.com/photo-1544787219-7f47ccb76574?w=800&q=80",
+  "Sample Drop Burger": "https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=128&h=128&fit=crop&auto=format&q=60",
+  "Sample Fries": "https://images.unsplash.com/photo-1573080496219-bb080dd4f877?w=128&h=128&fit=crop&auto=format&q=60",
+  "Sample Grill Sandwich": "https://images.unsplash.com/photo-1528735602780-2552fd46c7af?w=128&h=128&fit=crop&auto=format&q=60",
+  "Sample Tea": "https://images.unsplash.com/photo-1544787219-7f47ccb76574?w=128&h=128&fit=crop&auto=format&q=60",
 };
+
+const scriptPromises = new Map();
+
+function loadExternalScript(src) {
+  if (scriptPromises.has(src)) return scriptPromises.get(src);
+  const existing = document.querySelector(`script[src="${src}"]`);
+  if (existing) {
+    const done = Promise.resolve();
+    scriptPromises.set(src, done);
+    return done;
+  }
+  const promise = new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = src;
+    script.async = true;
+    script.addEventListener("load", resolve, { once: true });
+    script.addEventListener("error", () => {
+      scriptPromises.delete(src);
+      script.remove();
+      reject(new Error(`Could not load ${src}`));
+    }, { once: true });
+    document.head.append(script);
+  });
+  scriptPromises.set(src, promise);
+  return promise;
+}
+
+async function ensureCashfreeLoaded() {
+  if (typeof window.Cashfree === "function") return;
+  await loadExternalScript("https://sdk.cashfree.com/js/v3/cashfree.js");
+  if (typeof window.Cashfree !== "function") {
+    throw new Error("Payment window could not load. Check your connection and tap Try again.");
+  }
+}
+
+async function ensureQrLoaded() {
+  if (typeof window.QRCode === "function") return;
+  await loadExternalScript("https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js");
+}
+
+function optimizeImageUrl(url) {
+  if (!url || typeof url !== "string") return "";
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname === "images.unsplash.com") {
+      parsed.searchParams.set("w", "128");
+      parsed.searchParams.set("h", "128");
+      parsed.searchParams.set("fit", "crop");
+      parsed.searchParams.set("auto", "format");
+      parsed.searchParams.set("q", "60");
+      return parsed.toString();
+    }
+    return url;
+  } catch {
+    return url;
+  }
+}
+
+function createFoodFallback(itemName = "") {
+  const wrap = document.createElement("div");
+  wrap.className = "foodThumbFallback";
+  wrap.setAttribute("aria-hidden", "true");
+  const lower = itemName.toLowerCase();
+  let glyph = '<rect x="14" y="18" width="36" height="28" rx="6" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="32" cy="32" r="7" fill="none" stroke="currentColor" stroke-width="2.4"/>';
+  if (lower.includes("burger")) {
+    glyph = '<rect x="14" y="19" width="36" height="9" rx="4.5" fill="none" stroke="currentColor" stroke-width="2.4"/><line x1="12" y1="33" x2="52" y2="33" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><rect x="14" y="38" width="36" height="7" rx="3.5" fill="none" stroke="currentColor" stroke-width="2.4"/>';
+  } else if (lower.includes("sandwich")) {
+    glyph = '<path d="M14 43L32 18L50 43H14Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><line x1="20" y1="36" x2="44" y2="36" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>';
+  } else if (lower.includes("fries")) {
+    glyph = '<path d="M21 28L24 46H40L43 28H21Z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><line x1="26" y1="18" x2="27" y2="28" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><line x1="32" y1="15" x2="32" y2="28" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><line x1="38" y1="18" x2="37" y2="28" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>';
+  } else if (lower.includes("tea") || lower.includes("coffee") || lower.includes("drink") || lower.includes("soda") || lower.includes("shake")) {
+    glyph = '<path d="M19 25H41V37C41 42 37 45 30 45C23 45 19 42 19 37V25Z" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M41 28H45C47.5 28 48 33 45 35H41" fill="none" stroke="currentColor" stroke-width="2.4"/><line x1="26" y1="17" x2="26" y2="21" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><line x1="34" y1="17" x2="34" y2="21" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>';
+  }
+  wrap.innerHTML = `<svg width="40" height="40" viewBox="0 0 64 64">${glyph}</svg>`;
+  return wrap;
+}
+
+function setShopStatus(text, state) {
+  const status = document.getElementById("shopOrderStatus");
+  if (!status) return;
+  status.textContent = text;
+  status.dataset.status = state;
+}
 
 let cart = [];
 let menuItems = [];
 let pickupSlots = [];
 let ordersUnsubscribe = null;
 let shopUnsubscribers = [];
+let itemsUnsubscribe = null;
+let slotsUnsubscribe = null;
 let presenceUnsubscribe = null;
 let sellerOnline = false;
 let selectedShopId = "";
@@ -79,6 +164,51 @@ function showAuthError(message) {
   error.textContent = message;
   error.style.display = "block";
 }
+
+const VALID_VIEWS = new Set(["menu", "bag", "orders", "account"]);
+let currentView = "menu";
+
+function resolveInitialView() {
+  const params = new URLSearchParams(window.location.search);
+  const requested = params.get("view");
+  if (params.get("order") && params.get("token")) return "orders";
+  if (requested && VALID_VIEWS.has(requested)) return requested;
+  return "menu";
+}
+
+function setCustomerView(view, { push = true, replace = false } = {}) {
+  const next = VALID_VIEWS.has(view) ? view : "menu";
+  const changed = next !== currentView;
+  currentView = next;
+
+  document.querySelectorAll("[data-view-panel]").forEach((panel) => {
+    panel.hidden = panel.dataset.viewPanel !== next;
+  });
+  document.querySelectorAll("[data-nav-view]").forEach((button) => {
+    const isNavTab = button.classList.contains("topNavBtn") || button.classList.contains("bottomNavBtn");
+    if (!isNavTab) return;
+    const isActive = button.dataset.navView === next;
+    button.classList.toggle("is-active", isActive);
+    if (isActive) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
+
+  if (push || replace) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("view", next);
+    if (replace) {
+      window.history.replaceState({ view: next }, "", url);
+    } else if (changed || window.history.state?.view !== next) {
+      window.history.pushState({ view: next }, "", url);
+    }
+  }
+  if (changed) window.scrollTo({ top: 0, behavior: "auto" });
+  if (next === "bag" && cart.length > 0) {
+    void ensureCashfreeLoaded().catch(() => {});
+  }
+}
+
+window.setCustomerView = setCustomerView;
 
 function showScreen(id) {
   ["splashScreen", "authScreen", "mainApp"].forEach((screenId) => {
@@ -125,6 +255,9 @@ function itemCategory(item) {
   return "main";
 }
 
+let activeCategory = "all";
+let menuLoaded = false;
+
 function renderMenu() {
   const grid = document.getElementById("menuGrid");
   const shop = document.getElementById("shopPicker");
@@ -133,30 +266,44 @@ function renderMenu() {
   const visibleItems = menuItems.filter((item) => item.shopId === selectedShopId);
   grid.replaceChildren();
 
-  if (!menuItems.length) {
-    grid.innerHTML = '<p class="menuLoadState">Loading sample menu…</p>';
+  if (!menuLoaded) {
+    grid.innerHTML = '<div class="menuSkeleton" role="status"><p class="menuLoadState">Loading menu…</p></div>';
     return;
   }
   if (!visibleItems.length) {
-    grid.innerHTML = '<p class="menuLoadState">No menu items are listed for this shop.</p>';
+    grid.innerHTML = '<div class="menuEmptyState"><strong>No items listed</strong><p>This shop has no active items right now. Try another shop.</p></div>';
     return;
   }
 
-  visibleItems.forEach((item, index) => {
+  visibleItems.forEach((item) => {
     const card = document.createElement("article");
-    const slug = slugify(item.id);
     const available = Math.max(0, item.stock - (item.reserved || 0));
+
     const imageWrap = document.createElement("div");
     imageWrap.className = "cardImgWrap";
-    const image = document.createElement("img");
-    image.src = item.imageUrl || imageByItem[item.name] || imageByItem["Sample Fries"];
-    image.alt = item.name;
-    image.loading = "lazy";
-    imageWrap.append(image);
+    const fallback = createFoodFallback(item.name);
+    const imgUrl = optimizeImageUrl(item.imageUrl || imageByItem[item.name] || "");
+    if (imgUrl) {
+      const image = document.createElement("img");
+      image.src = imgUrl;
+      image.alt = item.name;
+      image.width = 78;
+      image.height = 78;
+      image.loading = "lazy";
+      image.decoding = "async";
+      fallback.hidden = true;
+      image.addEventListener("error", () => {
+        image.hidden = true;
+        fallback.hidden = false;
+      });
+      imageWrap.append(image, fallback);
+    } else {
+      imageWrap.append(fallback);
+    }
 
-    const price = document.createElement("div");
-    price.className = "cardPrice";
-    price.textContent = formatPrice(item.pricePaise);
+    const actionSlot = document.createElement("div");
+    actionSlot.className = "cardActionSlot";
+    actionSlot.dataset.itemId = item.id;
 
     const body = document.createElement("div");
     body.className = "cardBody";
@@ -164,34 +311,84 @@ function renderMenu() {
     title.textContent = item.name;
     const description = document.createElement("p");
     description.className = "cardDesc";
-    description.textContent = item.description || "Made fresh for this sample menu.";
-    const footer = document.createElement("div");
-    footer.className = "cardFooter";
+    description.textContent = item.description || "Freshly made for pickup.";
+    const metaRow = document.createElement("div");
+    metaRow.className = "cardMetaRow";
+    const price = document.createElement("span");
+    price.className = "cardPrice";
+    price.textContent = formatPrice(item.pricePaise);
     const availability = document.createElement("span");
-    availability.className = `stockBadgeWrap ${available ? "" : "outOfStockPill"}`;
-    availability.textContent = available ? `${available} available` : "Sold out";
+    availability.className = `stockBadgeWrap ${available === 0 ? "outOfStockPill" : available <= 5 ? "lowStockPill" : ""}`;
+    availability.textContent = available === 0 ? "Out of stock" : available <= 5 ? `Only ${available} left` : `${available} available`;
+    metaRow.append(price, availability);
+    body.append(title, description, metaRow);
+
+    card.className = `card ${available ? "" : "outOfStock"}`;
+    card.dataset.category = itemCategory(item);
+    card.append(imageWrap, body, actionSlot);
+    grid.append(card);
+  });
+  syncMenuAddControls();
+  applyCategoryFilter(activeCategory);
+}
+
+function syncMenuAddControls() {
+  document.querySelectorAll("#menuGrid .cardActionSlot").forEach((slot) => {
+    const itemId = slot.dataset.itemId;
+    const item = menuItems.find((entry) => entry.id === itemId);
+    if (!item) return;
+    const available = Math.max(0, item.stock - (item.reserved || 0));
+    const cartEntry = cart.find((entry) => entry.itemId === itemId);
+    const qty = cartEntry?.quantity || 0;
+    slot.replaceChildren();
+
+    if (available < 1 && qty === 0) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "addBtn btn";
+      btn.textContent = "Add";
+      btn.disabled = true;
+      btn.setAttribute("aria-label", `${item.name} is out of stock`);
+      slot.append(btn);
+      return;
+    }
+
+    if (qty > 0) {
+      const stepper = document.createElement("div");
+      stepper.className = "menuQtyStepper";
+      const dec = document.createElement("button");
+      dec.type = "button";
+      dec.textContent = "−";
+      dec.setAttribute("aria-label", `Remove one ${item.name}`);
+      dec.addEventListener("click", () => changeCartQuantity(itemId, -1));
+      const count = document.createElement("span");
+      count.textContent = String(qty);
+      const inc = document.createElement("button");
+      inc.type = "button";
+      inc.textContent = "+";
+      inc.disabled = qty >= available;
+      inc.setAttribute("aria-label", `Add one more ${item.name}`);
+      inc.addEventListener("click", () => changeCartQuantity(itemId, 1));
+      stepper.append(dec, count, inc);
+      slot.append(stepper);
+      return;
+    }
+
     const add = document.createElement("button");
     add.type = "button";
     add.className = "addBtn btn";
-    add.textContent = available ? "+ ADD" : "SOLD OUT";
-    add.disabled = available < 1;
+    add.textContent = "Add";
+    add.setAttribute("aria-label", `Add ${item.name}`);
     add.addEventListener("click", () => addToCart(item.id));
-    footer.append(availability, add);
-    body.append(title, description, footer);
-    card.className = `card ${index === 0 ? "featured" : ""} ${available ? "" : "outOfStock"}`;
-    card.dataset.category = itemCategory(item);
-    card.append(imageWrap, price, body);
-    grid.append(card);
+    slot.append(add);
   });
-  applyCategoryFilter("all");
 }
 
 function watchSelectedShopPresence() {
   if (presenceUnsubscribe) presenceUnsubscribe();
   sellerOnline = false;
-  const status = document.getElementById("shopOrderStatus");
   if (!selectedShopId) {
-    status.textContent = "Choose a shop to see if ordering is open.";
+    setShopStatus("Choose a shop", "loading");
     renderCart();
     return;
   }
@@ -199,16 +396,66 @@ function watchSelectedShopPresence() {
     const data = snapshot.data();
     const lastSeenAt = data?.lastSeenAt?.toMillis?.() || 0;
     sellerOnline = data?.online === true && Date.now() - lastSeenAt <= 90_000;
-    status.textContent = sellerOnline ? "Open · ready for orders" : "Closed right now · try again later";
+    setShopStatus(sellerOnline ? "Open now" : "Closed right now", sellerOnline ? "open" : "closed");
     renderPickupSlots();
     renderCart();
   }, (error) => {
     sellerOnline = false;
-    status.textContent = "Couldn't check shop status · try again shortly";
+    setShopStatus("Can't check right now", "error");
     console.error("Could not read shop online status.", error);
     renderPickupSlots();
     renderCart();
   });
+}
+
+function watchSelectedShopMenu() {
+  if (itemsUnsubscribe) {
+    itemsUnsubscribe();
+    itemsUnsubscribe = null;
+  }
+  if (!selectedShopId) {
+    menuItems = [];
+    menuLoaded = true;
+    renderMenu();
+    return;
+  }
+  menuLoaded = false;
+  itemsUnsubscribe = onSnapshot(
+    query(collection(db, "items"), where("shopId", "==", selectedShopId), where("active", "==", true)),
+    (snapshot) => {
+      menuLoaded = true;
+      menuItems = snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }));
+      renderMenu();
+    },
+    (error) => {
+      console.error("Menu load failed.", error);
+      const grid = document.getElementById("menuGrid");
+      grid.innerHTML = '<div class="menuErrorState" role="alert"><strong>Couldn\'t load the menu</strong><p>Check your internet connection and try again.</p><button type="button" class="menuRetryBtn btn" onclick="location.reload()">Try again</button></div>';
+    },
+  );
+}
+
+function watchSelectedShopSlots() {
+  if (slotsUnsubscribe) {
+    slotsUnsubscribe();
+    slotsUnsubscribe = null;
+  }
+  if (!selectedShopId) {
+    pickupSlots = [];
+    renderPickupSlots();
+    return;
+  }
+  slotsUnsubscribe = onSnapshot(
+    query(collection(db, "pickupSlots"), where("shopId", "==", selectedShopId), where("active", "==", true)),
+    (snapshot) => {
+      pickupSlots = snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }));
+      renderPickupSlots();
+    },
+    (error) => {
+      console.error("Pickup slots failed.", error);
+      showToast("Pickup times could not load.");
+    },
+  );
 }
 
 function startShopListeners() {
@@ -224,30 +471,19 @@ function startShopListeners() {
       shopPicker.append(option);
     });
     if (shops.some((shop) => shop.id === current)) shopPicker.value = current;
-    selectedShopId = shopPicker.value;
-    renderMenu();
-    renderPickupSlots();
-    watchSelectedShopPresence();
+    const nextShopId = shopPicker.value;
+    const shopChanged = nextShopId !== selectedShopId || !itemsUnsubscribe;
+    selectedShopId = nextShopId;
+    if (shopChanged) {
+      watchSelectedShopMenu();
+      watchSelectedShopSlots();
+      watchSelectedShopPresence();
+    } else {
+      renderPickupSlots();
+    }
   }, (error) => {
     console.error("Shop list failed.", error);
     showToast("Could not load shops. Check the Firestore emulator and try again.");
-  }));
-
-  shopUnsubscribers.push(onSnapshot(query(collection(db, "items"), where("active", "==", true)), (snapshot) => {
-    menuItems = snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }));
-    renderMenu();
-  }, (error) => {
-    console.error("Menu load failed.", error);
-    document.getElementById("menuGrid").innerHTML =
-      '<p class="menuLoadState">The menu could not load. Check the Firestore emulator.</p>';
-  }));
-
-  shopUnsubscribers.push(onSnapshot(query(collection(db, "pickupSlots"), where("active", "==", true)), (snapshot) => {
-    pickupSlots = snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }));
-    renderPickupSlots();
-  }, (error) => {
-    console.error("Pickup slots failed.", error);
-    showToast("Pickup times could not load.");
   }));
   if (pickupSlotsTimer) clearInterval(pickupSlotsTimer);
   pickupSlotsTimer = setInterval(renderPickupSlots, SLOT_REFRESH_MS);
@@ -308,7 +544,7 @@ function addToCart(itemId) {
   const available = item.stock - (item.reserved || 0);
   const cartItem = cart.find((entry) => entry.itemId === item.id);
   if ((cartItem?.quantity || 0) >= available) {
-    showToast("There is not enough stock for that quantity.");
+    showToast("Not enough left to add another.");
     return;
   }
   if (cartItem) cartItem.quantity += 1;
@@ -323,7 +559,7 @@ function changeCartQuantity(itemId, delta) {
   if (delta > 0) {
     const menuItem = menuItems.find((item) => item.id === itemId);
     if (!menuItem || entry.quantity >= menuItem.stock - (menuItem.reserved || 0)) {
-      showToast("There is not enough stock for that quantity.");
+      showToast("Not enough left to add another.");
       return;
     }
   }
@@ -363,16 +599,16 @@ function syncCartButtonState() {
   const checkout = document.getElementById("checkoutBtn");
   const awaiting = activeAwaitingOrder();
   if (awaiting && awaiting.paymentAttemptStatus === "PENDING") {
-    checkout.textContent = "PAYMENT PENDING…";
+    checkout.textContent = "Checking payment…";
     checkout.disabled = true;
     return;
   }
   if (awaiting && isHoldValid(awaiting)) {
-    checkout.textContent = "TRY AGAIN";
+    checkout.textContent = "Try payment again";
     checkout.disabled = !navigator.onLine;
     return;
   }
-  checkout.textContent = "PAY SECURELY WITH CASHFREE";
+  checkout.textContent = "Pay now";
   checkout.disabled = !cart.length || !navigator.onLine || !sellerOnline
     || !document.getElementById("pickupSlotPicker").value;
 }
@@ -390,12 +626,16 @@ function renderCart() {
     row.querySelector(".cartItemPrice").textContent = formatPrice(item.pricePaise);
     const qty = row.querySelector(".cartQty");
     const decrement = document.createElement("button");
+    decrement.type = "button";
     decrement.textContent = "−";
+    decrement.setAttribute("aria-label", `Remove one ${item.name}`);
     decrement.addEventListener("click", () => changeCartQuantity(item.itemId, -1));
     const quantity = document.createElement("span");
     quantity.textContent = String(item.quantity);
     const increment = document.createElement("button");
+    increment.type = "button";
     increment.textContent = "+";
+    increment.setAttribute("aria-label", `Add one more ${item.name}`);
     increment.addEventListener("click", () => changeCartQuantity(item.itemId, 1));
     qty.append(decrement, quantity, increment);
     list.append(row);
@@ -405,13 +645,12 @@ function renderCart() {
   const count = cart.reduce((sum, item) => sum + item.quantity, 0);
   document.getElementById("navCartBadge").textContent = count || "";
   document.getElementById("fabBadge").textContent = count || "";
+  syncMenuAddControls();
   syncCartButtonState();
 }
 
 async function openCashfreeCheckout(order) {
-  if (typeof window.Cashfree !== "function") {
-    throw new Error("Payment window could not load. Check your connection and tap Try again.");
-  }
+  await ensureCashfreeLoaded();
   const cashfree = await window.Cashfree({ mode: "sandbox" });
   let checkoutError = null;
   try {
@@ -424,6 +663,7 @@ async function openCashfreeCheckout(order) {
     }
   } finally {
     await checkPayment(order.orderId, { silent: false });
+    setCustomerView("orders", { push: true });
   }
   if (checkoutError) {
     showToast("Payment wasn't finished. Tap Try again when you're ready.");
@@ -491,12 +731,12 @@ window.checkout = async function checkout() {
   const user = auth.currentUser;
   if (!user || !cart.length || !slotId) return;
   if (!/^\+?[1-9]\d{9,14}$/.test(phone)) {
-    showToast("Enter a phone number with country code to pay.");
+    showToast("Enter your phone number with country code (like +919999999999).");
     document.getElementById("customerPhone").focus();
     return;
   }
   if (!navigator.onLine) {
-    showToast("Ordering is paused while this device is offline.");
+    showToast("You're offline. Ordering is paused until you reconnect.");
     return;
   }
   btn.disabled = true;
@@ -517,10 +757,12 @@ window.checkout = async function checkout() {
     checkoutKey = "";
     renderCart();
     if (order.pending) {
+      setCustomerView("orders", { push: true });
       showToast("Your payment is still being checked. Don't pay again yet.");
       return;
     }
     if (!order.paymentSessionId) {
+      setCustomerView("orders", { push: true });
       showToast(`Order is ${order.status}. Check your orders below.`);
       return;
     }
@@ -537,7 +779,8 @@ function updatePrivateOrderLink(orderId, token) {
   const url = new URL(window.location.href);
   url.searchParams.set("order", orderId);
   url.searchParams.set("token", token);
-  window.history.replaceState({}, "", url);
+  url.searchParams.set("view", "orders");
+  window.history.replaceState({ view: "orders" }, "", url);
 }
 
 async function checkPayment(orderId, { silent = false } = {}) {
@@ -612,7 +855,7 @@ async function cancelOrder(orderId) {
 }
 
 function renderTracker(status) {
-  const steps = ["Payment", "Confirmed", "Ready", "Collected"];
+  const steps = ["Payment", "Confirmed", "Ready", "Picked up"];
   const states = {
     "Awaiting Payment": 0,
     Confirmed: 1,
@@ -630,7 +873,7 @@ function renderCustomerOrders(entries) {
   const list = document.getElementById("ordersList");
   list.replaceChildren();
   if (!entries.length) {
-    list.innerHTML = '<li class="noOrders">No orders yet. Start with a Sample menu item.</li>';
+    list.innerHTML = '<li class="noOrders">No orders yet. Orders you place will show up here.</li>';
     return;
   }
   const ordered = [...entries].sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
@@ -705,12 +948,26 @@ function renderCustomerOrders(entries) {
     }
   });
   const active = ordered.find((order) => ["Awaiting Payment", "Confirmed", "Ready"].includes(order.status));
+  const activeCard = document.getElementById("activeOrderCard");
+  if (activeCard) activeCard.hidden = !active;
+  const topDot = document.getElementById("topOrderDot");
+  const bottomDot = document.getElementById("bottomOrderDot");
+  if (topDot) topDot.hidden = !active;
+  if (bottomDot) bottomDot.hidden = !active;
   if (active) {
-    document.getElementById("pmLabel").textContent = "YOUR ACTIVE ORDER";
+    document.getElementById("pmLabel").textContent = "Current order";
     document.getElementById("pmItems").textContent = (active.items || []).map((item) => `${item.quantity}× ${item.name}`).join(" + ");
     document.getElementById("pmTotal").textContent = formatPrice(active.totalPaise || 0);
     document.getElementById("pmToken").textContent = `#${active.shortToken || "…"}`;
     document.getElementById("pmEta").textContent = active.status;
+    const states = { "Awaiting Payment": 0, Confirmed: 1, Ready: 2, Collected: 3 };
+    const stepIndex = states[active.status] ?? 0;
+    ["pmStep1", "pmStep2", "pmStep3", "pmStep4"].forEach((id, idx) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.classList.toggle("done", idx < stepIndex);
+      el.classList.toggle("active", idx === stepIndex);
+    });
   }
 }
 
@@ -731,21 +988,30 @@ async function renderPickupQr(row, orderId, privateOrderToken, status) {
   }
 }
 
-function drawQr(row, pickupQrToken, pickupCode, status) {
-  if (!pickupQrToken || typeof window.QRCode !== "function" || row.querySelector(".pickupQr")) return;
+async function drawQr(row, pickupQrToken, pickupCode, status) {
+  if (!pickupQrToken || row.querySelector(".pickupQr")) return;
+  try {
+    await ensureQrLoaded();
+  } catch (error) {
+    console.warn("QR library could not load; showing 6-digit code fallback.", error);
+  }
+  if (!row.isConnected || row.querySelector(".pickupQr")) return;
   const container = document.createElement("div");
   container.className = "pickupQr";
   const label = document.createElement("p");
   label.textContent = status === "Ready"
-    ? "Show this QR at the counter"
-    : "Your order is confirmed. Show this once it's Ready.";
-  const qr = document.createElement("div");
-  new window.QRCode(qr, { text: pickupQrToken, width: 156, height: 156, correctLevel: window.QRCode.CorrectLevel.M });
-  container.append(label, qr);
+    ? "Show this ticket at the counter"
+    : "Confirmed. Show this once Ready.";
+  container.append(label);
+  if (typeof window.QRCode === "function") {
+    const qr = document.createElement("div");
+    new window.QRCode(qr, { text: pickupQrToken, width: 148, height: 148, correctLevel: window.QRCode.CorrectLevel.M });
+    container.append(qr);
+  }
   if (typeof pickupCode === "string" && /^\d{6}$/.test(pickupCode)) {
     const codeLabel = document.createElement("p");
     codeLabel.className = "pickupCodeLabel";
-    codeLabel.textContent = "Or tell the staff this code:";
+    codeLabel.textContent = "Or share this code at the counter:";
     const codeValue = document.createElement("div");
     codeValue.className = "pickupCodeText";
     codeValue.textContent = `${pickupCode.slice(0, 3)} ${pickupCode.slice(3)}`;
@@ -780,12 +1046,28 @@ function startOrdersListener(user) {
 }
 
 function applyCategoryFilter(category) {
+  activeCategory = category;
   document.querySelectorAll(".catTab").forEach((button) => {
-    button.classList.toggle("active", button.dataset.categoryFilter === category);
+    const isActive = button.dataset.categoryFilter === category;
+    button.classList.toggle("active", isActive);
+    button.setAttribute("aria-selected", String(isActive));
   });
-  document.querySelectorAll("#menuGrid .card").forEach((card) => {
-    card.style.display = category === "all" || card.dataset.category === category ? "flex" : "none";
+  const grid = document.getElementById("menuGrid");
+  const cards = Array.from(grid.querySelectorAll(".card"));
+  let visibleCount = 0;
+  cards.forEach((card) => {
+    const show = category === "all" || card.dataset.category === category;
+    card.style.display = show ? "flex" : "none";
+    if (show) visibleCount += 1;
   });
+  const existingEmpty = grid.querySelector(".catEmptyState");
+  if (existingEmpty) existingEmpty.remove();
+  if (cards.length > 0 && visibleCount === 0) {
+    const empty = document.createElement("div");
+    empty.className = "menuEmptyState catEmptyState";
+    empty.innerHTML = '<strong>No items in this category</strong><p>Switch to All to see everything available at this shop.</p>';
+    grid.append(empty);
+  }
 }
 
 window.filterCategory = applyCategoryFilter;
@@ -799,6 +1081,19 @@ window.switchTab = (tab) => {
 };
 window.logout = () => signOut(auth);
 
+document.querySelectorAll("[data-nav-view]").forEach((button) => {
+  button.addEventListener("click", () => {
+    setCustomerView(button.dataset.navView, { push: true });
+  });
+});
+
+window.addEventListener("popstate", (event) => {
+  const fromState = event.state?.view;
+  const fromUrl = new URLSearchParams(window.location.search).get("view");
+  const target = VALID_VIEWS.has(fromState) ? fromState : (VALID_VIEWS.has(fromUrl) ? fromUrl : "menu");
+  setCustomerView(target, { push: false });
+});
+
 document.querySelectorAll(".catTab").forEach((button, index) => {
   const categories = ["all", "main", "snacks", "drinks", "desserts"];
   button.dataset.categoryFilter = categories[index] || "all";
@@ -808,16 +1103,16 @@ document.getElementById("shopPicker").addEventListener("change", () => {
   selectedShopId = document.getElementById("shopPicker").value;
   cart = [];
   renderCart();
-  renderMenu();
-  renderPickupSlots();
+  watchSelectedShopMenu();
+  watchSelectedShopSlots();
   watchSelectedShopPresence();
 });
 document.getElementById("pickupSlotPicker").addEventListener("change", renderCart);
 window.addEventListener("offline", () => {
   sellerOnline = false;
-  document.getElementById("shopOrderStatus").textContent = "Offline · ordering paused";
+  setShopStatus("You're offline", "offline");
   document.getElementById("checkoutBtn").disabled = true;
-  showToast("You are offline. Ordering is paused.");
+  showToast("You're offline. Ordering is paused until you reconnect.");
 });
 window.addEventListener("online", () => {
   if (selectedShopId) watchSelectedShopPresence();
@@ -887,13 +1182,25 @@ onAuthStateChanged(auth, (user) => {
     ordersUnsubscribe = null;
     shopUnsubscribers.forEach((unsubscribe) => unsubscribe());
     shopUnsubscribers = [];
+    if (itemsUnsubscribe) itemsUnsubscribe();
+    itemsUnsubscribe = null;
+    if (slotsUnsubscribe) slotsUnsubscribe();
+    slotsUnsubscribe = null;
     if (presenceUnsubscribe) presenceUnsubscribe();
     presenceUnsubscribe = null;
     if (pickupSlotsTimer) clearInterval(pickupSlotsTimer);
     pickupSlotsTimer = null;
     if (pendingPollTimer) clearInterval(pendingPollTimer);
     pendingPollTimer = null;
+    menuLoaded = false;
+    activeCategory = "all";
     customerOrders = [];
+    const activeCard = document.getElementById("activeOrderCard");
+    if (activeCard) activeCard.hidden = true;
+    const topDot = document.getElementById("topOrderDot");
+    const bottomDot = document.getElementById("bottomOrderDot");
+    if (topDot) topDot.hidden = true;
+    if (bottomDot) bottomDot.hidden = true;
     initialOrdersSynced = false;
     checkingOrderIds.clear();
     sellerOnline = false;
@@ -909,6 +1216,7 @@ onAuthStateChanged(auth, (user) => {
   loadPrivateOrders(user.uid);
   startShopListeners();
   startOrdersListener(user);
+  setCustomerView(resolveInitialView(), { push: false, replace: true });
   showScreen("mainApp");
 });
 
