@@ -16,8 +16,9 @@ const {
 const {
   amountToPaise,
   cancelCustomerOrder,
-  finalizeProviderOrder,
   reconcileExpiredOrders,
+  resumeOrderPayment,
+  syncCustomerPaymentStatus,
 } = require("./modules/paymentService");
 const {
   getPrivateOrder,
@@ -29,6 +30,7 @@ const {
   collectOrder,
   createWalkInBill,
   markOrderReady,
+  updateItemStock,
 } = require("./modules/sellerService");
 
 initializeApp();
@@ -137,12 +139,28 @@ exports.createCashfreeOrder = onCall({ secrets: CASHFREE_SECRETS }, async (reque
     };
   }
   if (reservation.alreadyCreated && reservation.data.paymentSessionId) {
+    const synced = await syncCustomerPaymentStatus(getFirestore(), reservation.id, auth.uid, credentials);
     return {
       orderId: reservation.id,
       privateOrderToken: reservation.privateToken,
-      paymentSessionId: reservation.data.paymentSessionId,
+      paymentSessionId: synced.canRetry ? synced.paymentSessionId : null,
+      totalPaise: reservation.data.totalPaise,
+      status: synced.status,
+      paymentState: synced.paymentState,
+      pending: synced.pending,
+      canRetry: synced.canRetry,
+    };
+  }
+  if (reservation.alreadyCreated && reservation.data.paymentAttemptStatus === "PENDING") {
+    return {
+      orderId: reservation.id,
+      privateOrderToken: reservation.privateToken,
+      paymentSessionId: null,
       totalPaise: reservation.data.totalPaise,
       status: reservation.data.status,
+      paymentState: "PENDING",
+      pending: true,
+      canRetry: false,
     };
   }
 
@@ -189,20 +207,16 @@ exports.verifyCashfreePayment = onCall({ secrets: CASHFREE_SECRETS }, async (req
   if (typeof orderId !== "string" || !/^[a-f0-9]{32}$/.test(orderId)) {
     throw new HttpsError("invalid-argument", "A valid order ID is required.");
   }
-  const db = getFirestore();
-  const order = await db.collection("orders").doc(orderId).get();
-  if (!order.exists || order.get("uid") !== auth.uid) {
-    throw new HttpsError("not-found", "Order not found.");
+  return syncCustomerPaymentStatus(getFirestore(), orderId, auth.uid, cashfreeCredentials());
+});
+
+exports.resumeOrderPayment = onCall({ secrets: CASHFREE_SECRETS }, async (request) => {
+  const auth = requireAuthenticated(request);
+  const orderId = request.data?.orderId;
+  if (typeof orderId !== "string" || !/^[a-f0-9]{32}$/.test(orderId)) {
+    throw new HttpsError("invalid-argument", "A valid order ID is required.");
   }
-  if (order.get("status") !== "Awaiting Payment") {
-    return { status: order.get("status") };
-  }
-  const credentials = cashfreeCredentials();
-  const providerOrder = await getCashfreeOrder(credentials, orderId);
-  if (providerOrder.order_status === "PAID") {
-    return finalizeProviderOrder(db, orderId, "PAID", credentials);
-  }
-  return { status: order.get("status"), providerStatus: providerOrder.order_status };
+  return resumeOrderPayment(getFirestore(), orderId, auth.uid, cashfreeCredentials());
 });
 
 exports.cancelCustomerOrder = onCall({ secrets: CASHFREE_SECRETS }, async (request) => {
@@ -302,6 +316,16 @@ exports.collectOrder = onCall(async (request) => {
   return collectOrder(getFirestore(), {
     shopId,
     pickupQrToken: request.data?.pickupQrToken,
+    pickupCode: request.data?.pickupCode,
+  });
+});
+
+exports.updateItemStock = onCall(async (request) => {
+  const shopId = requireSellerShop(request);
+  return updateItemStock(getFirestore(), {
+    shopId,
+    itemId: request.data?.itemId,
+    delta: request.data?.delta,
   });
 });
 

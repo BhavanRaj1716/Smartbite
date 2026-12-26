@@ -855,12 +855,22 @@ button:disabled {
   color: var(--cream); overflow-wrap: anywhere;
 }
 .pickupQr p { margin: 0; }
-.pickupQr input {
-  width: 100%; box-sizing: border-box; text-align: center; padding: 8px;
-  color: var(--cream); background: #0d0d0d; border: 1px solid var(--glass-border);
+.pickupCodeLabel { font-size: 0.9rem; color: var(--text-dim); margin-top: 4px; }
+.pickupCodeText {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 2rem; font-weight: 800; letter-spacing: 0.18em;
+  padding: 8px 18px; border-radius: 10px;
+  color: var(--mango); background: #0d0d0d; border: 1px solid var(--glass-border);
+  user-select: all;
 }
-.orderActions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.orderActions button { min-height: 42px; padding: 8px 14px; }
+.orderActions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; align-items: center; }
+.orderActions button { min-height: 44px; padding: 8px 16px; }
+.orderActions .pendingHint { flex: 1 1 100%; margin: 0 0 4px; }
+.retryPaymentBtn {
+  background: linear-gradient(90deg, var(--fire), var(--mango));
+  color: #000; font-weight: 800; border-radius: 50px;
+}
+.paymentPendingHint { border-color: rgba(0, 245, 255, 0.45); color: var(--cyan); background: rgba(0, 245, 255, 0.08); }
 .privateOrderLink { margin-top: 10px; }
 .order-tracker { display: flex; justify-content: space-between; gap: 4px; padding: 14px 0; }
 .order-tracker .tracker-step { flex: 1; text-align: center; color: var(--text-dim); font-size: .72rem; }

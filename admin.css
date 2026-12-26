@@ -116,18 +116,19 @@ body {
 
 /* Layout Panels */
 #panelLayout {
-  display: grid; grid-template-columns: 1fr 400px;
-  min-height: calc(100vh - 280px);
+  display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(320px, 0.8fr);
+  min-height: calc(100vh - 220px);
 }
-#ordersPanel, #historyPanel { padding: 30px; }
+#ordersPanel, #stockPanel { padding: 24px 30px; }
 #ordersPanel { border-right: 1px solid var(--border-color); }
-#historyPanel { background: rgba(255,255,255,0.02); }
+#stockPanel { background: rgba(255,255,255,0.02); }
 
 .panelTitle {
   font-family: var(--font-display); font-size: 1rem; letter-spacing: 2px; color: #fff;
-  margin-bottom: 24px; display: flex; align-items: center; gap: 10px; text-transform: uppercase;
+  margin-bottom: 18px; display: flex; align-items: center; gap: 10px; text-transform: uppercase;
 }
 .panelTitle span { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #FFBE00; }
+.panelTitle .stockDot { background: #A8FF3E; }
 
 /* Order Cards (FIFO Stack) */
 #adminOrders { display: flex; flex-direction: column; gap: 16px; }
@@ -211,43 +212,129 @@ body {
   border: 1px solid var(--border-color); background: #080808; color: #fff;
   font: inherit; margin-bottom: 10px;
 }
-#sellerLoginBtn, .sellerAction, .sellerSecondary {
+#sellerLoginBtn, #adminLoginBtn, .sellerAction, .sellerSecondary {
   min-height: 52px; border: 0; border-radius: 12px; padding: 12px 20px;
   font: 700 1rem var(--font-accent); cursor: pointer;
 }
 #adminGoogleBtn[hidden] { display: none !important; }
-#sellerLoginBtn, .sellerAction { background: #FF4500; color: #fff; }
+#sellerLoginBtn, #adminLoginBtn, .sellerAction { background: #FF4500; color: #fff; }
+.roleSwitchNote { margin: 16px 0 0; font-size: 0.9rem; color: #bbb; }
+.roleSwitchNote a { color: #FFBE00; font-weight: 600; }
+.adminOverviewMain { max-width: 1200px; margin: 0 auto; padding: 24px 30px 40px; }
+.overviewSummary {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 14px; margin-bottom: 28px;
+}
+.overviewStat {
+  background: var(--panel-bg); border: 1px solid var(--border-color);
+  border-radius: 14px; padding: 18px;
+}
+.overviewStat h3 { margin: 0 0 8px; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 1px; color: #aaa; }
+.overviewStat p { margin: 0; font: 800 2rem var(--font-display); }
+.overviewError { color: #FF8A65; font-weight: 600; margin: 0 0 16px; }
+.allShopsGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
+.shopOverviewCard {
+  background: var(--panel-bg); border: 1px solid var(--border-color);
+  border-radius: 16px; padding: 18px;
+}
+.shopOverviewHeader {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 12px; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border-color);
+}
+.shopOverviewHeader h2 { margin: 0 0 4px; font: 700 1.25rem var(--font-display); }
+.shopOverviewMeta { margin: 0; color: #aaa; font-size: 0.9rem; }
+.shopStockRows { display: grid; gap: 10px; }
+.shopStockRow {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,0.03);
+}
+.shopStockRow > div { display: grid; gap: 2px; }
+.shopStockCounts { color: #bbb; font-size: 0.85rem; }
+@media (max-width: 600px) {
+  .adminOverviewMain { padding: 16px 14px 32px; }
+}
 .sellerSecondary { background: transparent; color: #FFBE00; border: 1px solid #FFBE00; }
 .sellerAction:disabled, .sellerSecondary:disabled { opacity: .5; cursor: not-allowed; }
 .sellerNote { color: #aaa; margin-bottom: 24px; }
 .sellerWorkspace { max-width: 1000px; margin: 0 auto; padding: 18px; }
-.sellerToolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 0 22px; }
-.sellerToolbar p { flex: 1 1 100%; margin: 0; color: #A8FF3E; }
-.sellerOffline { background: #FF4500; animation: none; }
+.sellerToolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 30px 18px; border-bottom: 1px solid var(--border-color); }
+.sellerStatusRow { display: flex; align-items: center; gap: 10px; flex: 1 1 100%; }
+#sellerOnlineDot { width: 12px; height: 12px; border-radius: 50%; background: #00C853; flex-shrink: 0; animation: pulseGreen 2s infinite; }
+.sellerToolbar p { margin: 0; color: #A8FF3E; font-weight: 600; }
+.sellerOffline { background: #FF4500 !important; animation: none !important; }
+.sellerBigBtn { min-height: 58px; min-width: 150px; font-size: 1.08rem; }
+.sellerBillBtn { background: #262626; color: #fff; border: 1px solid rgba(255,255,255,0.22); }
+.sellerWideBtn { width: 100%; margin-top: 8px; }
 .sellerPanel, .sellerOrdersPanel {
   background: var(--panel-bg); border: 1px solid var(--border-color);
-  border-radius: 16px; padding: 18px; margin-bottom: 18px;
+  border-radius: 16px; padding: 20px; margin: 16px 30px;
 }
-.sellerPanel h2, .sellerOrdersPanel h2 { font: 700 1.15rem var(--font-display); margin: 0 0 16px; }
+.sellerPanel h2, .sellerOrdersPanel h2 { font: 700 1.2rem var(--font-display); margin: 0 0 12px; }
 .sellerPanel[hidden] { display: none; }
-#scanVideo { width: 100%; max-height: 48vh; object-fit: cover; background: #000; border-radius: 12px; margin: 12px 0; }
+#scanVideo { width: 100%; max-height: 46vh; object-fit: cover; background: #000; border-radius: 12px; margin: 10px 0 14px; }
+.scanResult {
+  border-radius: 14px; padding: 16px; margin: 12px 0 16px;
+  border: 2px solid var(--border-color); background: rgba(255,255,255,0.04);
+}
+.scanResult[hidden] { display: none; }
+.scanResultOk { border-color: #00C853; background: rgba(0, 200, 83, 0.14); }
+.scanResultError { border-color: #FF4500; background: rgba(255, 69, 0, 0.14); }
+.scanResultTitle { margin: 0 0 6px; font: 700 1.25rem var(--font-display); }
+.scanResultDetail { margin: 0 0 14px; color: #eee; font-size: 1rem; }
+.scanResultActions { display: flex; flex-wrap: wrap; gap: 10px; }
+.scanResultActions button { flex: 1 1 140px; }
+.manualPickupWrap { border-top: 1px solid var(--border-color); margin-top: 16px; padding-top: 12px; }
+#pickupCode {
+  font-family: var(--font-mono); font-size: 1.7rem; font-weight: 700;
+  letter-spacing: 0.35em; text-align: center; min-height: 58px;
+}
 .billItems { display: grid; gap: 10px; }
 .billItem { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: #eee; }
-.billItem input { width: 76px; flex: 0 0 76px; text-align: center; margin: 0; }
-#billTotal { font: 700 1.2rem var(--font-display); color: #FFBE00; }
+.billItem input { width: 84px; flex: 0 0 84px; text-align: center; margin: 0; font-size: 1.1rem; }
+#billTotal { font: 700 1.25rem var(--font-display); color: #FFBE00; }
+.stockList { display: grid; gap: 12px; }
+.stockCard {
+  background: var(--panel-bg); border: 1px solid var(--border-color);
+  border-radius: 14px; padding: 14px;
+}
+.stockTop { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.stockTop strong { font-size: 1.05rem; }
+.stockMeta { margin: 0 0 12px; color: #bbb; font-size: 0.9rem; }
+.stockControls { display: grid; grid-template-columns: 48px minmax(72px, 1fr) 48px auto; gap: 8px; align-items: center; }
+.stockStepBtn {
+  min-height: 48px; border-radius: 10px; border: 1px solid var(--border-color);
+  background: #141414; color: #fff; font: 700 1.35rem var(--font-mono); cursor: pointer;
+}
+.stockQtyInput {
+  min-height: 48px; width: 100%; box-sizing: border-box; text-align: center;
+  border-radius: 10px; border: 1px solid var(--border-color); background: #080808;
+  color: #fff; font: 700 1.1rem var(--font-mono);
+}
+.stockSaveBtn {
+  min-height: 48px; padding: 0 18px; border: 0; border-radius: 10px;
+  background: #A8FF3E; color: #000; font: 700 0.95rem var(--font-accent); cursor: pointer;
+}
+.stockSaveBtn:disabled { opacity: .5; cursor: not-allowed; }
+.stockDraftNote { margin: 8px 0 0; font-size: 0.85rem; color: #FFBE00; }
 .sellerOrdersPanel #adminOrders { display: grid; gap: 14px; }
 .sellerOrdersPanel .orderCard { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; }
-.sellerReadyBtn { min-width: 110px; min-height: 56px; font-size: 1rem !important; }
+.sellerReadyBtn { min-width: 132px; min-height: 54px; font-size: 1rem !important; }
 .sellerOrdersPanel .orderMetaRow { flex-wrap: wrap; }
 .sellerOrdersPanel .orderName { overflow-wrap: anywhere; }
+@media (max-width: 860px) {
+  #panelLayout { grid-template-columns: 1fr; }
+  #ordersPanel { border-right: 0; border-bottom: 1px solid var(--border-color); }
+}
 @media (max-width: 600px) {
   .adminHeader { padding: 0 14px; height: auto; min-height: 64px; }
   .adminHeaderTitle { font-size: .85rem; letter-spacing: 1px; }
   .adminHeaderRight { gap: 8px; font-size: .75rem; }
   .adminHeaderRight #liveClock { display: none; }
   #adminUserEmail { display: none; }
-  .sellerWorkspace { padding: 12px; }
-  .sellerOrdersPanel .orderCard { grid-template-columns: 1fr; }
+  .sellerToolbar { padding: 12px 14px 16px; }
+  .sellerPanel { margin: 12px 14px; padding: 16px; }
+  #ordersPanel, #stockPanel { padding: 18px 14px; }
+  .orderCard { flex-direction: column; align-items: stretch; gap: 12px; }
   .sellerReadyBtn { width: 100%; }
   .sellerToolbar .sellerAction { flex: 1; }
 }

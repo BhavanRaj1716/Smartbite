@@ -8,6 +8,11 @@ const RATE_WINDOW_MS = 10 * 60 * 1000;
 const MAX_ORDERS_PER_WINDOW = 5;
 const CASHFREE_MIN_EXPIRY_MS = 15 * 60 * 1000;
 const RESERVATION_EXPIRY_MS = 20 * 60 * 1000;
+const PICKUP_CODE_GENERATION_ATTEMPTS = 10;
+
+function makePickupCode() {
+  return randomInt(100000, 1000000).toString();
+}
 
 function hash(value) {
   return crypto.createHash("sha256").update(value).digest("hex");
@@ -99,12 +104,16 @@ async function reserveOrder(db, input) {
           ? slotSnap
           : await transaction.get(existingSlotRef);
         const existingSlotEndsAt = existingSlot.get("endsAt")?.toMillis();
+        const existingSlotMode = existingSlot.get("mode");
         if (
           !existingSlot.exists
           || existingSlot.get("shopId") !== existingData.shopId
           || existingSlot.get("active") !== true
-          || !Number.isFinite(existingSlotEndsAt)
-          || existingSlotEndsAt <= nowMs + RESERVATION_EXPIRY_MS
+          || !["immediate", "scheduled"].includes(existingSlotMode)
+          || (existingSlotMode === "scheduled" && (
+            !Number.isFinite(existingSlotEndsAt)
+            || existingSlotEndsAt <= nowMs + RESERVATION_EXPIRY_MS
+          ))
         ) {
           throw new HttpsError(
             "failed-precondition",
@@ -148,14 +157,15 @@ async function reserveOrder(db, input) {
     const endsAt = slotSnap.get("endsAt")?.toMillis();
     const slotMode = slotSnap.get("mode");
     if (
-      !Number.isFinite(startsAt)
-      || !Number.isFinite(endsAt)
-      || endsAt <= startsAt
-      || endsAt <= nowMs + RESERVATION_EXPIRY_MS
-      || (slotMode === "immediate" && nowMs < startsAt)
-      || (slotMode === "scheduled" && startsAt <= nowMs)
+      slotMode === "scheduled" && (
+        !Number.isFinite(startsAt)
+        || !Number.isFinite(endsAt)
+        || endsAt <= startsAt
+        || endsAt <= nowMs + RESERVATION_EXPIRY_MS
+        || startsAt <= nowMs
+      )
     ) {
-      throw new HttpsError("failed-precondition", "This pickup slot is closed.");
+      throw new HttpsError("failed-precondition", "This pickup slot is closed. Choose another open time.");
     }
     const reservedCount = slotSnap.get("reservedCount");
     const orderLimit = slotSnap.get("orderLimit");
@@ -307,6 +317,12 @@ async function getPrivateOrder(db, { orderId, privateToken }) {
     throw new HttpsError("not-found", "This private order link is invalid or expired.");
   }
   const order = orderSnap.data();
+  const canShowPickup = order.status === "Confirmed" || order.status === "Ready";
+  let pickupCode = null;
+  if (canShowPickup) {
+    const secretSnap = await db.collection("pickupSecrets").doc(orderId).get();
+    pickupCode = secretSnap.exists ? secretSnap.get("pickupCode") ?? null : null;
+  }
   return {
     id: orderSnap.id,
     shopId: order.shopId,
@@ -316,9 +332,8 @@ async function getPrivateOrder(db, { orderId, privateToken }) {
     status: order.status,
     paymentStatus: order.paymentStatus,
     shortToken: order.shortToken ?? null,
-    pickupQrToken: order.status === "Confirmed" || order.status === "Ready"
-      ? order.pickupQrToken ?? null
-      : null,
+    pickupQrToken: canShowPickup ? order.pickupQrToken ?? null : null,
+    pickupCode,
     pickupMode: order.pickupMode,
     expiresAt: order.expiresAt,
   };
@@ -368,7 +383,7 @@ async function releaseReservation(db, orderId, { reason, status = "Cancelled" })
   });
 }
 
-async function markPaid(db, { orderId, paymentId, amountPaise }) {
+async function markPaid(db, { orderId, paymentId, amountPaise }, { generatePickupCode = makePickupCode } = {}) {
   if (typeof paymentId !== "string" || !paymentId || !Number.isSafeInteger(amountPaise)) {
     throw new HttpsError("invalid-argument", "The verified payment data is incomplete.");
   }
@@ -409,13 +424,16 @@ async function markPaid(db, { orderId, paymentId, amountPaise }) {
     const slotCount = slotSnap.get("reservedCount");
     const slotLimit = slotSnap.get("orderLimit");
     const slotEndsAt = slotSnap.get("endsAt")?.toMillis();
+    const slotMode = slotSnap.get("mode");
+    const slotTimeValid = slotMode === "immediate"
+      || (Number.isFinite(slotEndsAt) && slotEndsAt > Date.now());
     const slotOpen = slotSnap.exists
       && slotSnap.get("active") === true
       && Number.isSafeInteger(slotCount)
       && slotCount >= (order.reservationHeld ? 1 : 0)
       && Number.isSafeInteger(slotLimit)
       && slotLimit > 0
-      && slotEndsAt > Date.now()
+      && slotTimeValid
       && (order.reservationHeld || slotCount < slotLimit);
     const stockAvailable = itemSnaps.every((itemSnap, index) => (
       itemSnap.exists
@@ -427,6 +445,24 @@ async function markPaid(db, { orderId, paymentId, amountPaise }) {
     const nextStatus = shouldRefund ? "Refund Pending" : "Confirmed";
     const shortToken = shouldRefund ? null : randomInt(100000, 1000000).toString();
     const pickupQrToken = shouldRefund ? null : makePrivateToken();
+    let pickupCode = null;
+    let pickupCodeRef = null;
+    if (!shouldRefund) {
+      for (let attempt = 0; attempt < PICKUP_CODE_GENERATION_ATTEMPTS; attempt += 1) {
+        const candidate = generatePickupCode();
+        if (typeof candidate !== "string" || !/^\d{6}$/.test(candidate)) continue;
+        const candidateRef = db.collection("pickupCodes").doc(hash(candidate));
+        const candidateSnap = await transaction.get(candidateRef);
+        if (!candidateSnap.exists) {
+          pickupCode = candidate;
+          pickupCodeRef = candidateRef;
+          break;
+        }
+      }
+      if (!pickupCode || !pickupCodeRef) {
+        throw new HttpsError("resource-exhausted", "Could not create a unique pickup code right now. Please try again.");
+      }
+    }
 
     for (let index = 0; index < itemSnaps.length; index += 1) {
       const itemSnap = itemSnaps[index];
@@ -491,6 +527,19 @@ async function markPaid(db, { orderId, paymentId, amountPaise }) {
         db.collection("pickupTokens").doc(hash(pickupQrToken)),
         { orderId, shopId: order.shopId, createdAt: FieldValue.serverTimestamp() },
       );
+      transaction.create(
+        pickupCodeRef,
+        { orderId, shopId: order.shopId, createdAt: FieldValue.serverTimestamp() },
+      );
+      transaction.set(
+        db.collection("pickupSecrets").doc(orderId),
+        {
+          shopId: order.shopId,
+          pickupCode,
+          pickupCodeHash: hash(pickupCode),
+          createdAt: FieldValue.serverTimestamp(),
+        },
+      );
     }
     return { duplicate: false, status: nextStatus };
   });
@@ -516,14 +565,19 @@ async function setCancellationRequested(db, orderId, uid) {
 async function markPaidOrderRefundPending(db, orderId, uid) {
   const orderRef = db.collection("orders").doc(orderId);
   const paymentRef = db.collection("payments").doc(orderId);
+  const secretRef = db.collection("pickupSecrets").doc(orderId);
   return db.runTransaction(async (transaction) => {
-    const order = await transaction.get(orderRef);
-    if (!order.exists || order.get("uid") !== uid) {
+    const [orderSnap, secretSnap] = await Promise.all([
+      transaction.get(orderRef),
+      transaction.get(secretRef),
+    ]);
+    if (!orderSnap.exists || orderSnap.get("uid") !== uid) {
       throw new HttpsError("not-found", "Order not found.");
     }
+    const order = orderSnap.data();
     if (
-      !["Confirmed", "Ready"].includes(order.get("status"))
-      || order.get("paymentStatus") !== "SUCCESS"
+      !["Confirmed", "Ready"].includes(order.status)
+      || order.paymentStatus !== "SUCCESS"
     ) {
       throw new HttpsError("failed-precondition", "Only a paid order that has not been collected can be cancelled here.");
     }
@@ -541,6 +595,13 @@ async function markPaidOrderRefundPending(db, orderId, uid) {
     if (order.pickupQrTokenHash) {
       transaction.delete(db.collection("pickupTokens").doc(order.pickupQrTokenHash));
     }
+    if (secretSnap.exists) {
+      const pickupCodeHash = secretSnap.get("pickupCodeHash");
+      if (typeof pickupCodeHash === "string" && pickupCodeHash) {
+        transaction.delete(db.collection("pickupCodes").doc(pickupCodeHash));
+      }
+      transaction.delete(secretRef);
+    }
     return { status: "Refund Pending" };
   });
 }
@@ -549,6 +610,7 @@ module.exports = {
   savePaymentSession,
   getPrivateOrder,
   hash,
+  makePickupCode,
   makePrivateToken,
   markPaid,
   markPaidOrderRefundPending,

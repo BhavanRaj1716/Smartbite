@@ -1,4 +1,4 @@
-import { assertEmulatorsReady, auth, db, functions } from "./firebase-client.js";
+import { assertEmulatorsReady, auth, db } from "./firebase-client.js";
 import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
@@ -6,389 +6,238 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
 import {
   collection,
-  doc,
   onSnapshot,
-  query,
-  where,
 } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
-import { httpsCallable } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-functions.js";
 
 try {
   await assertEmulatorsReady();
   document.getElementById("emulatorGate").hidden = true;
 } catch (error) {
-  console.error("SmartBite seller screen is blocked because its local Firebase emulators are unavailable.", error);
+  console.error("SmartBite admin page is blocked because its local Firebase emulators are unavailable.", error);
   document.getElementById("emulatorGate").textContent =
-    "SmartBite is blocked. Start Auth, Firestore, and Functions with project demo-smartbite, then reload.";
+    "SmartBite can't connect right now. Reload this page or ask for help starting the app.";
   throw error;
 }
-
-const markOrderReady = httpsCallable(functions, "markOrderReady");
-const collectOrder = httpsCallable(functions, "collectOrder");
-const createWalkInBill = httpsCallable(functions, "createWalkInBill");
-const setSellerPresence = httpsCallable(functions, "setSellerPresence");
-
-let shopId = "";
-let shopItems = [];
-let ordersUnsubscribe = null;
-let itemsUnsubscribe = null;
-let heartbeatTimer = null;
-let scanStream = null;
-let scanTimer = null;
-let firstSnapshot = true;
 
 const loginScreen = document.getElementById("adminLoginScreen");
 const dashboard = document.getElementById("adminDashboard");
 const errorOutput = document.getElementById("adminLoginError");
-const orderContainer = document.getElementById("adminOrders");
+const overviewError = document.getElementById("adminOverviewError");
+const shopsGrid = document.getElementById("allShopsGrid");
 
-function showToast(message) {
-  const toast = document.getElementById("toast");
-  toast.textContent = message;
-  toast.style.display = "block";
-  clearTimeout(toast._timer);
-  toast._timer = setTimeout(() => { toast.style.display = "none"; }, 4000);
+let shops = [];
+let items = [];
+let presenceByShop = new Map();
+let activeOrdersByShop = new Map();
+let unsubscribers = [];
+let presenceTimer = null;
+
+function friendlyAuthError(error) {
+  const code = error?.code || "";
+  if (["auth/invalid-credential", "auth/wrong-password", "auth/user-not-found"].includes(code)) {
+    return "Wrong email or password. Check both and try again.";
+  }
+  if (code === "auth/invalid-email") {
+    return "Enter a valid email address and try again.";
+  }
+  if (code === "auth/too-many-requests") {
+    return "Too many sign-in tries. Wait a few minutes and try again.";
+  }
+  if (code === "auth/network-request-failed") {
+    return "No connection right now. Check your internet and try again.";
+  }
+  return "Could not sign in. Check your email and password, then try again.";
 }
 
-function setConnectionStatus(online, message) {
-  document.getElementById("sellerConnectionStatus").textContent = message;
-  document.getElementById("sellerOnlineDot").classList.toggle("sellerOffline", !online);
-  document.querySelectorAll(".sellerAction").forEach((button) => {
-    if (button.id !== "scanOpenBtn" && button.id !== "billOpenBtn") button.disabled = !online;
+function isShopOnline(shopId) {
+  const presence = presenceByShop.get(shopId);
+  const lastSeenAt = presence?.lastSeenAt?.toMillis?.() || 0;
+  return presence?.online === true && Date.now() - lastSeenAt <= 90_000;
+}
+
+function showOverviewError(message) {
+  overviewError.textContent = message;
+  overviewError.hidden = !message;
+}
+
+function renderOverview() {
+  const sortedShops = [...shops].sort((a, b) => (a.name || a.id).localeCompare(b.name || b.id));
+  const itemsByShop = new Map();
+  let lowCount = 0;
+  let soldOutCount = 0;
+
+  items.forEach((item) => {
+    if (item.active === false) return;
+    const stock = Number.isSafeInteger(item.stock) ? item.stock : 0;
+    const reserved = Number.isSafeInteger(item.reserved) ? item.reserved : 0;
+    const available = Math.max(0, stock - reserved);
+    if (available === 0) soldOutCount += 1;
+    else if (available <= 3) lowCount += 1;
+    if (!itemsByShop.has(item.shopId)) itemsByShop.set(item.shopId, []);
+    itemsByShop.get(item.shopId).push({ ...item, stock, reserved, available });
+  });
+
+  const openCount = sortedShops.filter((shop) => shop.active !== false && isShopOnline(shop.id)).length;
+  let totalActiveOrders = 0;
+  activeOrdersByShop.forEach((count) => { totalActiveOrders += count; });
+
+  document.getElementById("summaryShops").textContent = String(sortedShops.length);
+  document.getElementById("summaryOpen").textContent = String(openCount);
+  document.getElementById("summaryLow").textContent = String(lowCount);
+  document.getElementById("summarySoldOut").textContent = String(soldOutCount);
+  document.getElementById("summaryOrders").textContent = String(totalActiveOrders);
+
+  shopsGrid.replaceChildren();
+  if (!sortedShops.length) {
+    shopsGrid.innerHTML = '<p class="emptyMsg">No shops found yet.</p>';
+    return;
+  }
+
+  sortedShops.forEach((shop) => {
+    const online = shop.active !== false && isShopOnline(shop.id);
+    const activeOrders = activeOrdersByShop.get(shop.id) || 0;
+    const shopItems = (itemsByShop.get(shop.id) || [])
+      .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
+
+    const card = document.createElement("article");
+    card.className = "shopOverviewCard";
+
+    const header = document.createElement("div");
+    header.className = "shopOverviewHeader";
+
+    const titleWrap = document.createElement("div");
+    const title = document.createElement("h2");
+    title.textContent = shop.name || shop.id;
+    const ordersMeta = document.createElement("p");
+    ordersMeta.className = "shopOverviewMeta";
+    ordersMeta.textContent = `${activeOrders} active ${activeOrders === 1 ? "order" : "orders"}`;
+    titleWrap.append(title, ordersMeta);
+
+    const statusBadge = document.createElement("span");
+    statusBadge.className = `inventoryStatus ${online ? "green" : "red"}`;
+    statusBadge.textContent = shop.active === false ? "Disabled" : online ? "Open" : "Closed";
+    header.append(titleWrap, statusBadge);
+    card.append(header);
+
+    if (!shopItems.length) {
+      const empty = document.createElement("p");
+      empty.className = "shopOverviewMeta";
+      empty.textContent = "No active items listed.";
+      card.append(empty);
+    } else {
+      const list = document.createElement("div");
+      list.className = "shopStockRows";
+      shopItems.forEach((item) => {
+        const row = document.createElement("div");
+        row.className = "shopStockRow";
+
+        const nameCol = document.createElement("div");
+        const name = document.createElement("strong");
+        name.textContent = item.name;
+        const counts = document.createElement("span");
+        counts.className = "shopStockCounts";
+        counts.textContent = item.reserved > 0
+          ? `Total ${item.stock} · Held ${item.reserved}`
+          : `Total ${item.stock}`;
+        nameCol.append(name, counts);
+
+        const avail = document.createElement("span");
+        avail.className = `inventoryStatus ${item.available === 0 ? "red" : item.available <= 3 ? "amber" : "green"}`;
+        avail.textContent = item.available === 0 ? "Sold out" : `${item.available} ready`;
+
+        row.append(nameCol, avail);
+        list.append(row);
+      });
+      card.append(list);
+    }
+
+    shopsGrid.append(card);
   });
 }
 
-async function updatePresence(online) {
-  if (!auth.currentUser || !navigator.onLine) {
-    setConnectionStatus(false, "Offline — ordering is paused");
-    return;
-  }
-  try {
-    await setSellerPresence({ online });
-    setConnectionStatus(online, online ? "Shop open · accepting orders" : "Shop offline · ordering paused");
-  } catch (error) {
-    console.error("Could not update shop status.", error);
-    setConnectionStatus(false, "Could not update status — ordering stays paused");
-  }
+function stopAdminSession() {
+  unsubscribers.forEach((unsubscribe) => unsubscribe());
+  unsubscribers = [];
+  if (presenceTimer) clearInterval(presenceTimer);
+  presenceTimer = null;
+  shops = [];
+  items = [];
+  presenceByShop = new Map();
+  activeOrdersByShop = new Map();
+  showOverviewError("");
 }
 
-function startSellerSession(user, claims) {
-  shopId = claims.shopId;
-  document.getElementById("adminUserEmail").textContent = user.email || "Seller";
+function startAdminSession(user) {
+  stopAdminSession();
+  document.getElementById("adminUserEmail").textContent = user.email || "Admin";
   loginScreen.style.display = "none";
   dashboard.style.display = "block";
-  setConnectionStatus(false, "Connecting to local emulators…");
-  onSnapshot(doc(db, "shops", shopId), (snapshot) => {
-    document.getElementById("sellerShopName").textContent = snapshot.data()?.name || shopId;
-  }, (error) => console.error("Shop details failed.", error));
-  startOrdersListener();
-  startItemsListener();
-  updatePresence(true);
-  heartbeatTimer = setInterval(() => updatePresence(true), 20_000);
-}
 
-function stopSellerSession() {
-  if (heartbeatTimer) clearInterval(heartbeatTimer);
-  heartbeatTimer = null;
-  if (ordersUnsubscribe) ordersUnsubscribe();
-  if (itemsUnsubscribe) itemsUnsubscribe();
-  ordersUnsubscribe = null;
-  itemsUnsubscribe = null;
-  shopId = "";
-  firstSnapshot = true;
-  stopCamera();
-}
-
-async function notifyNewOrder(order) {
-  try {
-    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContextClass) return;
-    const context = new AudioContextClass();
-    const oscillator = context.createOscillator();
-    const gain = context.createGain();
-    oscillator.frequency.value = 880;
-    gain.gain.value = 0.35;
-    oscillator.connect(gain);
-    gain.connect(context.destination);
-    if (context.state === "suspended") await context.resume();
-    oscillator.start();
-    oscillator.stop(context.currentTime + 0.65);
-    oscillator.onended = () => context.close();
-  } catch (error) {
-    console.warn("Order alert could not play.", error);
-  }
-  showToast(`New order from ${order.name || "customer"}.`);
-}
-
-function startOrdersListener() {
-  if (ordersUnsubscribe) ordersUnsubscribe();
-  const ownShopOrders = query(collection(db, "orders"), where("shopId", "==", shopId));
-  ordersUnsubscribe = onSnapshot(ownShopOrders, (snapshot) => {
-    const orders = snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }));
-    snapshot.docChanges().forEach((change) => {
-      if (!firstSnapshot && change.type === "added" && change.doc.data().status === "Awaiting Payment") {
-        notifyNewOrder(change.doc.data());
-      }
-    });
-    firstSnapshot = false;
-    renderOrders(orders);
+  unsubscribers.push(onSnapshot(collection(db, "shops"), (snapshot) => {
+    shops = snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }));
+    renderOverview();
   }, (error) => {
-    console.error("Seller order query failed.", error);
-    orderContainer.textContent = "Orders unavailable. Check your seller claim and Firestore emulator.";
-  });
-}
+    console.error("Admin shops query failed.", error);
+    showOverviewError("Couldn't load shops. Check your connection and reload.");
+  }));
 
-function renderOrders(orders) {
-  orderContainer.replaceChildren();
-  const active = orders
-    .filter((order) => !["Collected", "Cancelled", "Rejected"].includes(order.status))
-    .sort((a, b) => (a.createdAt?.toMillis?.() || 0) - (b.createdAt?.toMillis?.() || 0));
-  if (!active.length) {
-    orderContainer.innerHTML = '<p class="emptyMsg">No active orders for this shop.</p>';
-    return;
-  }
-  active.forEach((order) => {
-    const card = document.createElement("article");
-    card.className = "orderCard";
-    const info = document.createElement("div");
-    info.className = "orderInfo";
-    const heading = document.createElement("div");
-    heading.className = "orderTokenRow";
-    const number = document.createElement("b");
-    number.textContent = `#${order.shortToken || order.id.slice(0, 6)}`;
-    const name = document.createElement("span");
-    name.className = "orderName";
-    name.textContent = order.name || "Customer";
-    heading.append(number, name);
-    const items = document.createElement("div");
-    items.className = "orderItems";
-    items.textContent = (order.items || []).map((item) => `${item.quantity}× ${item.name}`).join(", ");
-    const meta = document.createElement("div");
-    meta.className = "orderMetaRow";
-    const total = document.createElement("strong");
-    total.textContent = `₹${(order.totalPaise / 100).toFixed(2)}`;
-    const status = document.createElement("span");
-    status.className = `status${order.status.replace(/\s+/g, "")}`;
-    status.textContent = order.status;
-    meta.append(total, status);
-    info.append(heading, items, meta);
-    card.append(info);
-    if (order.status === "Confirmed" && order.paymentStatus === "SUCCESS") {
-      const ready = document.createElement("button");
-      ready.className = "btnReady sellerReadyBtn";
-      ready.textContent = "READY";
-      ready.addEventListener("click", async () => {
-        ready.disabled = true;
-        try {
-          await markOrderReady({ orderId: order.id });
-          showToast(`Order #${order.shortToken || order.id.slice(0, 6)} marked Ready.`);
-        } catch (error) {
-          console.error("Could not mark order ready.", error);
-          showToast(error.message || "Could not mark this order Ready.");
-          ready.disabled = false;
-        }
-      });
-      card.append(ready);
-    } else if (order.status === "Ready") {
-      const ready = document.createElement("span");
-      ready.className = "statusReady";
-      ready.textContent = "Ready — scan code to collect";
-      card.append(ready);
-    }
-    orderContainer.append(card);
-  });
-}
-
-function startItemsListener() {
-  const shopMenu = query(collection(db, "items"), where("shopId", "==", shopId));
-  itemsUnsubscribe = onSnapshot(shopMenu, (snapshot) => {
-    shopItems = snapshot.docs
-      .map((entry) => ({ id: entry.id, ...entry.data() }))
-      .filter((item) => item.active !== false);
-    renderBillItems();
+  unsubscribers.push(onSnapshot(collection(db, "items"), (snapshot) => {
+    items = snapshot.docs.map((entry) => ({ id: entry.id, ...entry.data() }));
+    renderOverview();
   }, (error) => {
-    console.error("Shop menu failed.", error);
-    document.getElementById("billItems").textContent = "Could not load this shop's menu.";
-  });
-}
+    console.error("Admin items query failed.", error);
+    showOverviewError("Couldn't load live stock. Check your connection and reload.");
+  }));
 
-function renderBillItems() {
-  const list = document.getElementById("billItems");
-  list.replaceChildren();
-  shopItems.forEach((item) => {
-    const row = document.createElement("label");
-    row.className = "billItem";
-    const name = document.createElement("span");
-    name.textContent = `${item.name} · ₹${(item.pricePaise / 100).toFixed(2)} · ${Math.max(0, item.stock - (item.reserved || 0))} available`;
-    const input = document.createElement("input");
-    input.type = "number";
-    input.min = "0";
-    input.max = String(Math.max(0, item.stock - (item.reserved || 0)));
-    input.value = "0";
-    input.dataset.itemId = item.id;
-    input.setAttribute("aria-label", `${item.name} bill quantity`);
-    input.addEventListener("input", updateBillTotal);
-    row.append(name, input);
-    list.append(row);
-  });
-}
+  unsubscribers.push(onSnapshot(collection(db, "sellerPresence"), (snapshot) => {
+    const next = new Map();
+    snapshot.docs.forEach((entry) => next.set(entry.id, entry.data()));
+    presenceByShop = next;
+    renderOverview();
+  }, (error) => {
+    console.error("Admin presence query failed.", error);
+  }));
 
-function updateBillTotal() {
-  const quantities = new Map(
-    [...document.querySelectorAll("#billItems input")].map((input) => [input.dataset.itemId, Number(input.value) || 0]),
-  );
-  const totalPaise = shopItems.reduce(
-    (total, item) => total + item.pricePaise * (quantities.get(item.id) || 0),
-    0,
-  );
-  document.getElementById("billTotal").textContent = `Total: ₹${(totalPaise / 100).toFixed(2)}`;
-}
-
-async function submitBill() {
-  const items = [...document.querySelectorAll("#billItems input")]
-    .map((input) => ({ itemId: input.dataset.itemId, quantity: Number(input.value) || 0 }))
-    .filter((item) => item.quantity > 0);
-  if (!items.length) return showToast("Choose at least one item for this bill.");
-  const button = document.getElementById("submitBillBtn");
-  button.disabled = true;
-  try {
-    const result = await createWalkInBill({
-      items,
-      paymentMethod: document.getElementById("billPaymentMethod").value,
+  unsubscribers.push(onSnapshot(collection(db, "orders"), (snapshot) => {
+    const next = new Map();
+    snapshot.docs.forEach((entry) => {
+      const order = entry.data();
+      if (["Collected", "Cancelled", "Rejected"].includes(order.status)) return;
+      next.set(order.shopId, (next.get(order.shopId) || 0) + 1);
     });
-    showToast(`Bill saved · ₹${(result.data.totalPaise / 100).toFixed(2)} · stock updated.`);
-    document.querySelectorAll("#billItems input").forEach((input) => { input.value = "0"; });
-    updateBillTotal();
-  } catch (error) {
-    console.error("Walk-in bill failed.", error);
-    showToast(error.message || "Could not create walk-in bill.");
-  } finally {
-    button.disabled = !navigator.onLine;
-  }
+    activeOrdersByShop = next;
+    renderOverview();
+  }, (error) => {
+    console.error("Admin orders query failed.", error);
+    showOverviewError("Couldn't load order counts. Check your admin access and reload.");
+  }));
+
+  presenceTimer = setInterval(renderOverview, 20_000);
 }
 
-async function submitPickupCode(value) {
-  const pickupQrToken = value.trim();
-  if (!pickupQrToken) return showToast("Scan or enter the pickup code.");
-  const button = document.getElementById("submitPickupCode");
-  button.disabled = true;
-  try {
-    await collectOrder({ pickupQrToken });
-    document.getElementById("pickupCode").value = "";
-    showToast("Order collected. This code cannot be used again.");
-  } catch (error) {
-    console.error("Pickup scan rejected.", error);
-    showToast(error.message || "Pickup code was rejected.");
-  } finally {
-    button.disabled = !navigator.onLine;
-  }
-}
-
-async function startCamera() {
-  if (!("BarcodeDetector" in window)) {
-    showToast("Camera QR scanning is not supported here. Type the pickup code instead.");
-    return;
-  }
-  try {
-    scanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
-    const video = document.getElementById("scanVideo");
-    video.srcObject = scanStream;
-    video.hidden = false;
-    await video.play();
-    const detector = new BarcodeDetector({ formats: ["qr_code"] });
-    const scanFrame = async () => {
-      if (!scanStream || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
-      try {
-        const codes = await detector.detect(video);
-        if (codes[0]?.rawValue) {
-          stopCamera();
-          await submitPickupCode(codes[0].rawValue);
-          return;
-        }
-      } catch (error) {
-        console.error("Camera frame scan failed.", error);
-        stopCamera();
-        showToast("Could not read the camera. Enter the pickup code instead.");
-        return;
-      }
-      scanTimer = window.setTimeout(scanFrame, 250);
-    };
-    scanFrame();
-  } catch (error) {
-    console.error("Camera permission or startup failed.", error);
-    showToast("Camera unavailable. Allow camera access or type the pickup code.");
-  }
-}
-
-function stopCamera() {
-  if (scanTimer) clearTimeout(scanTimer);
-  scanTimer = null;
-  if (scanStream) scanStream.getTracks().forEach((track) => track.stop());
-  scanStream = null;
-  const video = document.getElementById("scanVideo");
-  if (video) {
-    video.pause();
-    video.srcObject = null;
-    video.hidden = true;
-  }
-}
-
-document.getElementById("sellerLoginBtn").addEventListener("click", async () => {
+document.getElementById("adminLoginBtn").addEventListener("click", async () => {
   errorOutput.textContent = "";
-  const email = document.getElementById("sellerEmail").value.trim();
-  const password = document.getElementById("sellerPassword").value;
+  const email = document.getElementById("adminEmail").value.trim();
+  const password = document.getElementById("adminPassword").value;
+  if (!email || !password) {
+    errorOutput.textContent = "Enter your email and password to sign in.";
+    return;
+  }
   try {
     await signInWithEmailAndPassword(auth, email, password);
   } catch (error) {
-    console.error("Seller login failed.", error);
-    errorOutput.textContent = error.message;
+    console.error("Admin login failed.", error);
+    errorOutput.textContent = friendlyAuthError(error);
   }
 });
-document.getElementById("adminLogoutBtn").addEventListener("click", async () => {
-  await updatePresence(false);
-  stopSellerSession();
-  await signOut(auth);
-});
-document.getElementById("scanOpenBtn").addEventListener("click", () => {
-  document.getElementById("scanPanel").hidden = false;
-  document.getElementById("billPanel").hidden = true;
-});
-document.getElementById("billOpenBtn").addEventListener("click", () => {
-  document.getElementById("billPanel").hidden = false;
-  document.getElementById("scanPanel").hidden = true;
-});
-document.getElementById("scanCloseBtn").addEventListener("click", () => {
-  document.getElementById("scanPanel").hidden = true;
-  stopCamera();
-});
-document.getElementById("billCloseBtn").addEventListener("click", () => {
-  document.getElementById("billPanel").hidden = true;
-});
-document.getElementById("cameraStartBtn").addEventListener("click", startCamera);
-document.getElementById("submitPickupCode").addEventListener("click", () => {
-  submitPickupCode(document.getElementById("pickupCode").value);
-});
-document.getElementById("pickupCode").addEventListener("keydown", (event) => {
-  if (event.key === "Enter") submitPickupCode(event.currentTarget.value);
-});
-document.getElementById("submitBillBtn").addEventListener("click", submitBill);
 
-window.addEventListener("offline", () => {
-  setConnectionStatus(false, "Offline — ordering is paused");
-  document.getElementById("sellerOnlineDot").classList.add("sellerOffline");
-});
-window.addEventListener("online", () => updatePresence(true));
-window.addEventListener("beforeunload", () => {
-  if (auth.currentUser && navigator.onLine) setSellerPresence({ online: false });
-  stopCamera();
-});
-document.addEventListener("visibilitychange", () => {
-  if (!auth.currentUser) return;
-  updatePresence(document.visibilityState === "visible" && navigator.onLine);
+document.getElementById("adminLogoutBtn").addEventListener("click", async () => {
+  stopAdminSession();
+  await signOut(auth);
 });
 
 onAuthStateChanged(auth, async (user) => {
-  stopSellerSession();
+  stopAdminSession();
   if (!user) {
     loginScreen.style.display = "flex";
     dashboard.style.display = "none";
@@ -396,17 +245,19 @@ onAuthStateChanged(auth, async (user) => {
   }
   try {
     const token = await user.getIdTokenResult(true);
-    if (token.claims.role !== "seller" || typeof token.claims.shopId !== "string") {
+    if (token.claims.role !== "admin") {
       await signOut(auth);
-      errorOutput.textContent = "Access denied. This screen requires a seller role and shop assignment.";
+      errorOutput.textContent = token.claims.role === "seller"
+        ? "This page is for admins only. Open the Seller page for your shop."
+        : "This account does not have admin access. Sign in with an admin account.";
       loginScreen.style.display = "flex";
       dashboard.style.display = "none";
       return;
     }
-    startSellerSession(user, token.claims);
+    startAdminSession(user);
   } catch (error) {
-    console.error("Seller authorization check failed.", error);
+    console.error("Admin access check failed.", error);
     await signOut(auth);
-    errorOutput.textContent = "Could not verify seller access. Refresh your ID token and try again.";
+    errorOutput.textContent = "Couldn't sign you in right now. Reload the page and try again.";
   }
 });
