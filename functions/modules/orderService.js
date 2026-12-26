@@ -546,6 +546,7 @@ async function markPaidOrderRefundPending(db, orderId, uid) {
 }
 
 module.exports = {
+  savePaymentSession,
   getPrivateOrder,
   hash,
   makePrivateToken,
