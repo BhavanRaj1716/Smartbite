@@ -48,7 +48,7 @@ for (const item of items) {
 }
 for (const shop of shops) {
   for (const [mode, startsInMinutes, endsInMinutes] of [
-    ["immediate", 0, 20],
+    ["immediate", 0, 120],
     ["scheduled", 60, 75],
   ]) {
     const slotId = `${shop.id}-${mode}`;
