@@ -373,7 +373,44 @@ async function reconcileExpiredOrder(db, orderSnap, credentials) {
   return finalizeProviderOrder(db, orderId, providerOrder.order_status, credentials);
 }
 
+async function retryPendingPayments(db, { limit = 50 } = {}) {
+  const pendingSnap = await db.collection("paymentRetries")
+    .where("status", "==", "PENDING_RETRY")
+    .limit(limit)
+    .get();
+  if (pendingSnap.empty) return 0;
+
+  let retried = 0;
+  for (const docSnap of pendingSnap.docs) {
+    const data = docSnap.data();
+    try {
+      await markPaid(db, {
+        orderId: data.orderId,
+        paymentId: data.paymentId,
+        amountPaise: data.amountPaise,
+      });
+      await docSnap.ref.set(
+        {
+          status: "DONE",
+          completedAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+      retried += 1;
+    } catch (error) {
+      logger.error("Could not retry a pending payment confirmation.", {
+        orderId: data.orderId,
+        paymentId: data.paymentId,
+        error,
+      });
+    }
+  }
+  return retried;
+}
+
 async function reconcileExpiredOrders(db, credentials) {
+  await retryPendingPayments(db);
   const now = new Date();
   const expiredOrders = await db.collection("orders")
     .where("status", "==", "Awaiting Payment")
@@ -403,6 +440,7 @@ module.exports = {
   reconcileExpiredOrder,
   reconcileExpiredOrders,
   resumeOrderPayment,
+  retryPendingPayments,
   successfulPayment,
   syncCustomerPaymentStatus,
 };
